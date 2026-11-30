@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { renderWithProviders, screen, fireEvent, waitFor, act } from '@/test/test-utils';
 import { setSupporterPanelOpen } from '@features/supporter/supporterSlice';
 import { createBaseState } from '@/test/state-factories';
@@ -15,6 +15,8 @@ const withSettings = () => {
 };
 
 describe('<AppearanceButton />', () => {
+  // A day outside every season, so a test that does not set its own date opens on Layout whatever today is.
+  beforeEach(() => { vi.setSystemTime(new Date(2026, 8, 15)); });
   afterEach(() => { vi.useRealTimers(); });
 
   it('hangs the seasonal notice from the button during Halloween and puts it away on the first click, opening on Theme', async () => {
