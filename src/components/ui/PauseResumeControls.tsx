@@ -48,13 +48,19 @@ const buildLabelPulse = (pulseColor: string, restColor: string) => keyframes`
  */
 export const useCountdown = (until: number | null | undefined): string => {
   const restBreakUntil = until ?? null;
-  const [now, setNow] = useState(() => Date.now());
+  // The clock is kept with the `until` it was read for. On the render that
+  // first sees a new `until` the stored clock is from before the wait began
+  // (it only ticks while a wait is up), and counting from it showed a figure
+  // minutes too long for one frame. That render reads the time itself.
+  const [clock, setClock] = useState(() => ({ until: restBreakUntil, now: Date.now() }));
   useEffect(() => {
     if (restBreakUntil == null) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    const read = () => setClock({ until: restBreakUntil, now: Date.now() });
+    read();
+    const id = setInterval(read, 1000);
     return () => clearInterval(id);
   }, [restBreakUntil]);
+  const now = clock.until === restBreakUntil ? clock.now : Date.now();
   if (restBreakUntil == null) return '';
   const remaining = Math.max(0, Math.ceil((restBreakUntil - now) / 1000));
   if (remaining < 60) return `${remaining} s`;
