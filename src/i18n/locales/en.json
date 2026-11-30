@@ -375,6 +375,7 @@
       "restBreakSentence": "Paused for {{minutes}} minutes after {{active}} minutes of activity. Resume skips the break.",
       "retrying": "Retrying in {{time}}, attempt {{attempt}} of {{max}}",
       "retryingSentence": "{{answer}}. Each retry waits twice as long, then {{name}} pauses for you.",
+      "retryingStopsSentence": "{{answer}}. {{name}} tries the same request again, then stops if Discord still doesn't answer.",
       "retryPaused": "Paused after {{max}} failed retries",
       "retryPausedSentence": "{{answer}}. Wait a bit, then Resume to continue from {{count}} loaded.",
       "discordWait": "Resumes in {{time}}, Discord asked for a wait",
@@ -1932,7 +1933,7 @@
       "deleted_other": "Deleted {{count}} messages",
       "edited_one": "Edited {{count}} message",
       "edited_other": "Edited {{count}} messages",
-      "editFailed": "Couldn't edit message {{id}} (HTTP {{status}}).",
+      "editFailed": "Couldn't edit message {{id}} ({{reason}}).",
       "noCurrentUser": "No current user",
       "bulkEditStart_channel_one": "Bulk edit: Starting across {{count}} channel",
       "bulkEditStart_channel_other": "Bulk edit: Starting across {{count}} channels",
@@ -2143,6 +2144,7 @@
       "contextFailed": "Couldn't fetch context for some matched messages ({{reason}}); their reactions will be skipped",
       "networkError": "network error",
       "httpStatus": "HTTP {{status}}",
+      "noAnswer": "no answer from Discord",
       "retry": "Purge: connection failed, retrying in {{seconds}}s (attempt {{attempt}}/{{max}})",
       "historyStopped": "Purge: history walk stopped early after a failed request ({{reason}}); results may be incomplete. Re-run the purge to cover the rest.",
       "detailFinalPass": "{{count}} from the final pass",
@@ -2174,7 +2176,7 @@
       "leavingArchivedThread": "Leaving archived thread {{id}} untouched, \"Don't wake archived threads\" is on",
       "unarchivedMessages": "Un-archived thread {{id}} to process its messages (will re-archive after)",
       "unarchiveDenied": "Missing permission to un-archive thread {{id}}; its messages will be skipped",
-      "unarchiveFailed": "Failed to un-archive thread {{id}} (HTTP {{status}}); its messages will be skipped",
+      "unarchiveFailed": "Failed to un-archive thread {{id}} ({{reason}}); its messages will be skipped",
       "deleteAttachmentOnlyFailed": "Couldn't delete attachment-only message ({{reason}}) · message {{id}}",
       "stripFailed": "Couldn't strip attachments ({{reason}}) · message {{id}}",
       "clearTextFailed": "Couldn't clear message text ({{reason}}) · message {{id}}",
@@ -2367,8 +2369,15 @@
     "waiting_one": "Waiting {{count}} second for Discord before the next request",
     "waiting_other": "Waiting {{count}} seconds for Discord before the next request"
   },
+  "networkRetry": {
+    "retrying_one": "No answer from Discord. Trying again in {{count}} second",
+    "retrying_other": "No answer from Discord. Trying again in {{count}} seconds",
+    "recovered": "Discord answered, carrying on",
+    "slept_one": "This computer was asleep for {{count}} minute. Carrying on",
+    "slept_other": "This computer was asleep for {{count}} minutes. Carrying on"
+  },
   "requestsRefused": {
-    "message": "Discord stopped answering requests while your connection was up ({{count}} in a row). Stopped the operation to protect your account. Wait at least an hour before starting another one.",
+    "message": "Discord gave no answer {{count}} times in a row while your connection was up. Stopped the operation to protect your account. Wait at least an hour before starting another one.",
     "toast": "Stopped: Discord is refusing requests from this account. Wait an hour before trying again."
   },
   "restBreakBanner": {

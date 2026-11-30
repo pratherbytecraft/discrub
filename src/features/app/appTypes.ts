@@ -27,7 +27,8 @@ export type FeedDialogs = Record<FeedDialog, boolean>;
  * attempt. Cleared on resume, on success and on resetTask. Never persisted.
  */
 export type OperationHold =
-  | { kind: 'retryWait'; until: number; attempt: number; max: number; answer: string }
+  /** `stops` (2.2.11): the same request is being tried again, and the run stops, not pauses, if it stays unanswered. */
+  | { kind: 'retryWait'; until: number; attempt: number; max: number; answer: string; stops?: boolean }
   | { kind: 'retryExhausted'; answer: string; loaded: number }
   /** 2.2.2: Discord answered 429 and the request waits until `until` before it goes again. */
   | { kind: 'discordWait'; until: number }

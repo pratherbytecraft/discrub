@@ -179,6 +179,15 @@ export const describeAnswer = (response: { status?: number } | null | undefined)
     : t('status.msg.answerNone');
 
 /**
+ * 2.2.11: the reason part of a "Couldn't ... (reason)" status line. A
+ * request that never got an answer says so instead of "HTTP ?".
+ */
+export const httpReason = (status: number | null | undefined): string =>
+  status != null
+    ? t('status.purge.httpStatus', { status })
+    : t('status.purge.noAnswer');
+
+/**
  * #266: the failure text for a Load All that Discord refused outright
  * (a 4xx the retry helper does not retry, or a refused request while
  * online). `prefix` is the locale key stem, e.g. `fetchAllFailed`.

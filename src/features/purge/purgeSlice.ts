@@ -21,6 +21,7 @@ import {
   withTransientRetry,
   throwIfSignInExpired,
   isSignInExpiredError,
+  httpReason,
 } from '@utils/operationLoopUtils';
 import { calculateRandomDelay } from '@utils/delayUtils';
 import { iterateSearchMessagesRedux } from '@utils/searchPagination';
@@ -303,7 +304,7 @@ async function* iterateReactionPurgeMessages(
             aroundFailuresReported.add(aroundChannelId);
             dispatch(addStatusEntry({
               level: 'warning',
-              message: t('status.purge.contextFailed', { reason: t('status.purge.httpStatus', { status: aroundResp?.status ?? '?' }) }),
+              message: t('status.purge.contextFailed', { reason: httpReason(aroundResp?.status) }),
             }));
           }
           continue;
@@ -1224,7 +1225,7 @@ async function purgeChannelMessages(
                 level: 'warning',
                 message: status === 403
                   ? t('status.purge.unarchiveDenied', { id: threadId })
-                  : t('status.purge.unarchiveFailed', { id: threadId, status: status ?? '?' }),
+                  : t('status.purge.unarchiveFailed', { id: threadId, reason: httpReason(status) }),
               }));
             }
           }
@@ -1277,7 +1278,7 @@ async function purgeChannelMessages(
               noteFailure(message.id, targetChannelId, response);
               dispatch(addStatusEntry({
                 level: 'warning',
-                message: t('status.purge.deleteAttachmentOnlyFailed', { reason: t('status.purge.httpStatus', { status: response.status ?? '?' }), id: message.id }),
+                message: t('status.purge.deleteAttachmentOnlyFailed', { reason: httpReason(response.status), id: message.id }),
               }));
               await pauseOnFailureStreak(++failureStreak, dispatch, getState);
             }
@@ -1307,7 +1308,7 @@ async function purgeChannelMessages(
                 noteFailure(message.id, targetChannelId, response);
                 dispatch(addStatusEntry({
                   level: 'warning',
-                  message: t('status.purge.stripFailed', { reason: t('status.purge.httpStatus', { status: response.status ?? '?' }), id: message.id }),
+                  message: t('status.purge.stripFailed', { reason: httpReason(response.status), id: message.id }),
                 }));
                 await pauseOnFailureStreak(++failureStreak, dispatch, getState);
               }
@@ -1343,7 +1344,7 @@ async function purgeChannelMessages(
                 noteFailure(message.id, targetChannelId, response);
                 dispatch(addStatusEntry({
                   level: 'warning',
-                  message: t('status.purge.clearTextFailed', { reason: t('status.purge.httpStatus', { status: response.status ?? '?' }), id: message.id }),
+                  message: t('status.purge.clearTextFailed', { reason: httpReason(response.status), id: message.id }),
                 }));
                 await pauseOnFailureStreak(++failureStreak, dispatch, getState);
               }
@@ -1381,7 +1382,7 @@ async function purgeChannelMessages(
               noteFailure(message.id, targetChannelId, response);
               dispatch(addStatusEntry({
                 level: 'warning',
-                message: t('status.purge.deleteFailed', { reason: t('status.purge.httpStatus', { status: response.status ?? '?' }), id: message.id }),
+                message: t('status.purge.deleteFailed', { reason: httpReason(response.status), id: message.id }),
               }));
               await pauseOnFailureStreak(++failureStreak, dispatch, getState);
             }
@@ -1538,7 +1539,7 @@ async function purgeChannelMessages(
         } else {
           dispatch(addStatusEntry({
             level: 'warning',
-            message: t('status.purge.rearchiveFailedHttp', { id: threadId, reason: t('status.purge.httpStatus', { status: resp.status ?? '?' }) }),
+            message: t('status.purge.rearchiveFailedHttp', { id: threadId, reason: httpReason(resp.status) }),
           }));
         }
       } catch {
@@ -1649,7 +1650,7 @@ function createThreadMutationGuard(
       level: 'warning',
       message: resp.status === 403
         ? `Missing permission to un-archive thread ${channelId}; its reactions will be skipped`
-        : `Failed to un-archive thread ${channelId} (HTTP ${resp.status ?? '?'}); its reactions will be skipped`,
+        : `Failed to un-archive thread ${channelId} (${httpReason(resp.status)}); its reactions will be skipped`,
     }));
     return false;
   };
@@ -1676,7 +1677,7 @@ function createThreadMutationGuard(
         } else {
           dispatch(addStatusEntry({
             level: 'warning',
-            message: t('status.purge.rearchiveFailedHttp', { id: channelId, reason: t('status.purge.httpStatus', { status: reResp.status ?? '?' }) }),
+            message: t('status.purge.rearchiveFailedHttp', { id: channelId, reason: httpReason(reResp.status) }),
           }));
         }
       } catch {
@@ -1852,7 +1853,7 @@ async function purgeChannelClearAllReactions(
             totalFailed++;
             dispatch(addStatusEntry({
               level: 'warning',
-              message: t('status.purge.clearFailed', { reason: t('status.purge.httpStatus', { status: delResp.status ?? '?' }), id: msg.id }),
+              message: t('status.purge.clearFailed', { reason: httpReason(delResp.status), id: msg.id }),
             }));
           }
 
@@ -2063,7 +2064,7 @@ async function purgeChannelReactions(
                   totalFailed++;
                   dispatch(addStatusEntry({
                     level: 'warning',
-                    message: t('status.purge.removeReactionFailed', { emoji: reaction.emoji.name || '?', reason: t('status.purge.httpStatus', { status: delResp.status ?? '?' }), id: message.id }),
+                    message: t('status.purge.removeReactionFailed', { emoji: reaction.emoji.name || '?', reason: httpReason(delResp.status), id: message.id }),
                   }));
                 }
 

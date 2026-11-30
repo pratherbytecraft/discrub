@@ -180,6 +180,8 @@ vi.mock('@utils/operationLoopUtils', () => ({
   retryBaseDelayMs: vi.fn(() => 0),
   describeAnswer: vi.fn((r: { status?: number }) =>
     r.status !== undefined ? `Discord answered HTTP ${r.status}` : 'Discord did not answer'),
+  // 2.2.11: the reason part of a failure line, as shipped.
+  httpReason: (status: number | null | undefined) => (status != null ? `HTTP ${status}` : 'no answer from Discord'),
   CancelledError: class CancelledError extends Error {
     // Mirrors the real shape (#140) — accepts an optional partial
     // accumulator so the caller's catch can recover work-already-done.

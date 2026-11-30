@@ -375,6 +375,7 @@
       "restBreakSentence": "活动{{active}}分钟后暂停{{minutes}}分钟。点击继续可跳过休息。",
       "retrying": "{{time}}后重试，第{{attempt}}次尝试，共{{max}}次",
       "retryingSentence": "{{answer}}。每次重试的等待时间加倍，之后{{name}}会暂停，等你处理。",
+      "retryingStopsSentence": "{{answer}}。{{name}}会重试同一个请求，如果 Discord 仍然没有响应就会停止。",
       "retryPaused": "重试{{max}}次失败后已暂停",
       "retryPausedSentence": "{{answer}}。请稍等片刻，然后点击继续，从已加载的{{count}}条接着进行。",
       "discordWait": "{{time}}后继续，Discord 要求等待",
@@ -1932,7 +1933,7 @@
       "deleted_other": "已删除{{count}}条消息",
       "edited_one": "已编辑{{count}}条消息",
       "edited_other": "已编辑{{count}}条消息",
-      "editFailed": "无法编辑消息{{id}}（HTTP {{status}}）。",
+      "editFailed": "无法编辑消息{{id}}（{{reason}}）。",
       "noCurrentUser": "没有当前用户",
       "bulkEditStart_channel_one": "批量编辑：开始处理{{count}}个频道",
       "bulkEditStart_channel_other": "批量编辑：开始处理{{count}}个频道",
@@ -2143,6 +2144,7 @@
       "contextFailed": "无法获取部分匹配消息的上下文（{{reason}}）；将跳过这些消息的反应",
       "networkError": "网络错误",
       "httpStatus": "HTTP {{status}}",
+      "noAnswer": "Discord 没有响应",
       "retry": "清除：连接失败，{{seconds}}秒后重试（第{{attempt}}/{{max}}次）",
       "historyStopped": "清除：一次请求失败后，历史消息遍历提前停止（{{reason}}）；结果可能不完整。请重新运行清除以处理剩余部分。",
       "detailFinalPass": "{{count}}条来自最后一轮检查",
@@ -2174,7 +2176,7 @@
       "leavingArchivedThread": "不处理已归档子区{{id}}，“不唤醒已归档的子区”已开启",
       "unarchivedMessages": "已取消归档子区{{id}}以处理其中的消息（之后会重新归档）",
       "unarchiveDenied": "没有取消归档子区{{id}}的权限，将跳过其中的消息",
-      "unarchiveFailed": "无法取消归档子区{{id}}（HTTP {{status}}），将跳过其中的消息",
+      "unarchiveFailed": "无法取消归档子区{{id}}（{{reason}}），将跳过其中的消息",
       "deleteAttachmentOnlyFailed": "无法删除仅含附件的消息（{{reason}}） · 消息{{id}}",
       "stripFailed": "无法移除附件（{{reason}}） · 消息{{id}}",
       "clearTextFailed": "无法清空消息文字（{{reason}}） · 消息{{id}}",
@@ -2366,6 +2368,13 @@
     "retryingGlobalInARow": "Discord 要求 Discrub 等待（全局限制），{{seconds}}秒后重试（连续{{count}}次）",
     "waiting_one": "应 Discord 要求等待{{count}}秒后再发送下一个请求",
     "waiting_other": "应 Discord 要求等待{{count}}秒后再发送下一个请求"
+  },
+  "networkRetry": {
+    "retrying_one": "Discord 没有响应，{{count}}秒后重试",
+    "retrying_other": "Discord 没有响应，{{count}}秒后重试",
+    "recovered": "Discord 已响应，继续运行",
+    "slept_one": "这台电脑休眠了{{count}}分钟，继续运行",
+    "slept_other": "这台电脑休眠了{{count}}分钟，继续运行"
   },
   "requestsRefused": {
     "message": "你的网络连接正常，但 Discord 已停止响应请求（连续{{count}}次）。为保护你的账号，操作已停止。请至少等待一小时后再开始新的操作。",

@@ -15,9 +15,19 @@ import { webcrypto } from 'node:crypto';
 import { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { applyLanguage } from '../i18n';
 import { setCallGate } from 'discrub-core/discord-service';
+import { vi, beforeEach } from 'vitest';
 
 // The gap discrub-core keeps between API calls is off for the unit tests.
 setCallGate({ minGapMs: 0 });
+
+// So are the 10 s and 30 s waits before a request with no answer is tried
+// again; the tests of that retry turn it on with their own waits. Read
+// through importActual so a file that mocks the module still gets this.
+beforeEach(async () => {
+  const core = await vi.importActual<typeof import('discrub-core/discord-service')>('discrub-core/discord-service');
+  core.resetNetworkRetry();
+  core.setNetworkRetry({ waitSecs: [] });
+});
 
 // jsdom's crypto has getRandomValues but no SubtleCrypto; the supporter
 // key verification needs WebCrypto Ed25519, so borrow Node's.

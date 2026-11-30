@@ -14,6 +14,8 @@ export { RATE_LIMIT_STOP_TOAST, RATE_LIMIT_STOP_MESSAGE };
  */
 
 let discordServiceInstance: DiscordService | null = null;
+const REFUSED_STOP_SAME_MOMENT_MS = 3000;
+let lastRefusedStopAt = 0;
 
 // Lazy import to avoid circular dependency (store → slices → discordService → store)
 type AppStore = Awaited<ReturnType<typeof importStore>>;
@@ -110,6 +112,10 @@ export const getDiscordService = (settings?: AppSettings): DiscordService => {
     discordServiceInstance.onNetworkFailureStreak = (consecutive) => {
       if (!isBrowserOnline()) return;
       if (cachedStore && selectRequestsRefusedStopped(cachedStore.getState())) return;
+      // Calls sent together reach their last try together. One stop stands for all of them.
+      const now = Date.now();
+      if (now - lastRefusedStopAt < REFUSED_STOP_SAME_MOMENT_MS) return;
+      lastRefusedStopAt = now;
       dispatchNow(addStatusEntry({
         level: 'error',
         message: t('requestsRefused.message', { count: consecutive }),
@@ -146,6 +152,7 @@ export const getDiscordService = (settings?: AppSettings): DiscordService => {
  */
 export const resetDiscordService = (): void => {
   discordServiceInstance = null;
+  lastRefusedStopAt = 0;
 };
 
 export default {

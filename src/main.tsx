@@ -8,7 +8,8 @@ import ThemeWrapper from './theme/ThemeWrapper';
 import ErrorBoundary from './components/ErrorBoundary';
 import { addStatusEntry, installUnloadFlushListener } from './features/status/statusSlice';
 import { setSleepImplementation } from 'discrub-core/common-utils';
-import { setCallGate } from 'discrub-core/discord-service';
+import { setCallGate, setNetworkRetry } from 'discrub-core/discord-service';
+import { installNetworkRetry } from './services/networkRetry';
 import { throttleImmuneSleep } from './utils/workerTimers';
 import { announcePageOpen } from './extension/updateHold';
 
@@ -36,11 +37,19 @@ setSleepImplementation(throttleImmuneSleep);
 // checks the spacing turns it back on through `__callGate__`.
 if ((window as any).Cypress) setCallGate({ minGapMs: 0 });
 
+// 2.2.11: a request Discord gives no answer to is tried again after 10 s
+// and 30 s, with the log lines, Pause, Stop and Retry now wired here. The
+// Cypress suite drops answers on purpose and runs without the waits; the
+// spec that checks them sets short ones through `__networkRetry__`.
+installNetworkRetry(store);
+if ((window as any).Cypress) setNetworkRetry({ waitSecs: [] });
+
 // Expose Redux store on window for Cypress E2E testing, plus a work thunk
 // so the preview gate can be exercised by hand (appearance.cy.ts).
 if (import.meta.env.DEV) {
   (window as any).__store__ = store;
   (window as any).__callGate__ = setCallGate;
+  (window as any).__networkRetry__ = setNetworkRetry;
   import('./features/guild/guildSlice').then((guild) => {
     (window as any).__thunks__ = { fetchGuilds: guild.fetchGuilds };
   });

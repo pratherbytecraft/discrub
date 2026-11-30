@@ -52,7 +52,7 @@ import { userEnrichmentService } from '@services/userEnrichmentService';
 import { reactionEnrichmentService } from '@services/reactionEnrichmentService';
 import { replyEnrichmentService } from '@services/replyEnrichmentService';
 import { mergeCachedUserMap, addFailedUserId, saveCacheToLocalStorage } from '@features/cache/cacheSlice';
-import { waitWhilePaused, checkCancelled, cancellableDelay, withTransientRetry, isTransientApiFailure, transientRetryDelayMs, retryBaseDelayMs, describeAnswer, describeFailure, isSignInExpired, throwIfSignInExpired, isSignInExpiredError, retryMaxFor } from '@/utils/operationLoopUtils';
+import { httpReason, waitWhilePaused, checkCancelled, cancellableDelay, withTransientRetry, isTransientApiFailure, transientRetryDelayMs, retryBaseDelayMs, describeAnswer, describeFailure, isSignInExpired, throwIfSignInExpired, isSignInExpiredError, retryMaxFor } from '@/utils/operationLoopUtils';
 import { addStatusEntry, showOperationTip, showToast } from '@features/status/statusSlice';
 import { isMessageChannel } from '@utils/channelTypeUtils';
 import { canAccessChannel } from '@/utils/permissionUtils';
@@ -348,7 +348,7 @@ export const editMessage = createAsyncThunk(
 
       if (!response.success || !response.data) {
         // Row 166 (pass 3): an edit says so in the log, like deletes and reactions do.
-        dispatch(addStatusEntry({ level: 'warning', message: t('status.msg.editFailed', { id: messageId, status: response.status ?? '?' }) }));
+        dispatch(addStatusEntry({ level: 'warning', message: t('status.msg.editFailed', { id: messageId, reason: httpReason(response.status) }) }));
         return rejectWithValue(withHttpStatus('Failed to edit message', response.status));
       }
 

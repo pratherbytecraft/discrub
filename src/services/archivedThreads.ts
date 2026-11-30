@@ -15,6 +15,7 @@
  * here without going to Discord, and the run logs one line for it.
  */
 import { t } from '@/i18n';
+import { httpReason } from '@utils/operationLoopUtils';
 import { addStatusEntry } from '@features/status/statusSlice';
 import { getDiscordService } from '@services/discordService';
 
@@ -96,7 +97,7 @@ export function createArchivedThreadReopener({ token, dispatch, skipWaking = fal
           level: 'warning',
           message: status === 403
             ? t('status.purge.unarchiveDenied', { id: threadId })
-            : t('status.purge.unarchiveFailed', { id: threadId, status: status ?? '?' }),
+            : t('status.purge.unarchiveFailed', { id: threadId, reason: httpReason(status) }),
         }));
         return leave(threadId, response);
       }
@@ -115,7 +116,7 @@ export function createArchivedThreadReopener({ token, dispatch, skipWaking = fal
           const answer = await getDiscordService().editChannel(token, threadId, { archived: true });
           dispatch(addStatusEntry(answer.success
             ? { level: 'info', message: t('status.purge.rearchived', { id: threadId }) }
-            : { level: 'warning', message: t('status.purge.rearchiveFailedHttp', { id: threadId, reason: t('status.purge.httpStatus', { status: answer.status ?? '?' }) }) }));
+            : { level: 'warning', message: t('status.purge.rearchiveFailedHttp', { id: threadId, reason: httpReason(answer.status) }) }));
         } catch {
           dispatch(addStatusEntry({
             level: 'warning',

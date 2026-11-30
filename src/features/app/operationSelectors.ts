@@ -387,7 +387,7 @@ export const selectOperationSummary = createSelector(
       return {
         ...base, name, state: 'retrying', stateColor: STATE_COLORS.retrying,
         hold: { until: hold.until, attempt: hold.attempt, max: hold.max, answer: hold.answer },
-        sentence: t('operation.state.retryingSentence', { answer: hold.answer, name }),
+        sentence: t(hold.stops ? 'operation.state.retryingStopsSentence' : 'operation.state.retryingSentence', { answer: hold.answer, name }),
       };
     }
     if (hold?.kind === 'retryExhausted' && base.isPaused) {

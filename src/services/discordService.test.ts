@@ -75,7 +75,7 @@ describe('discordService singleton', () => {
       expect(selectRequestsRefusedStopped(state)).toBe(true);
       const last = selectStatusEntries(state).slice(-1)[0];
       expect(last?.level).toBe('error');
-      expect(last?.message).toContain('Discord stopped answering requests while your connection was up (3 in a row)');
+      expect(last?.message).toContain('Discord gave no answer 3 times in a row while your connection was up.');
       expect(selectToast(state).level).toBe('error');
       expect(selectToast(state).message).toBe('Stopped: Discord is refusing requests from this account. Wait an hour before trying again.');
 
