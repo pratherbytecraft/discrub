@@ -386,7 +386,8 @@ describe('Thread Load', () => {
       cy.get('[data-testid="discovered-thread-802000000000000099"]')
         .should('contain.text', 'retired-thread')
         .and('contain.text', '12 messages · 4 members · archived 2 days ago')
-        .and('contain.text', 'Archived');
+        // 2.2.11: the facts line says it, so there is no Archived chip to squeeze it.
+        .find('.MuiChip-root').should('not.exist');
     });
 
     it('lists active threads before archived ones', () => {

@@ -522,9 +522,6 @@ const ThreadRow = memo(({
         secondaryTypographyProps={{ fontSize: '0.75rem', noWrap: true }}
         sx={{ my: 0 }}
       />
-      {archived && (
-        <Chip label={translate('threadLoad.archivedChip')} size="small" variant="outlined" sx={{ fontSize: '0.65rem', height: 20 }} />
-      )}
       {!archived && isPrivate && (
         <Chip label={translate('threadLoad.privateChip')} size="small" variant="outlined" sx={{ fontSize: '0.65rem', height: 20 }} />
       )}

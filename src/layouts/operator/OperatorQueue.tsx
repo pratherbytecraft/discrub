@@ -67,7 +67,7 @@ const OperatorQueue = ({ marks, runProgress }: { marks: QueueMarks; runProgress?
   };
   const countLine = runProgress
     ? t('operator.queueRun', { done: runProgress.done, left: Math.max(0, runProgress.total - runProgress.done - 1) })
-    : queued > 0 ? t('operator.queued', { count: queued }) : t('operator.queueEmpty');
+    : queued > 0 ? t('operator.queued', { count: queued, context: segment === 'dms' ? 'dm' : undefined }) : t('operator.queueEmpty', { context: segment === 'dms' ? 'dm' : undefined });
 
   return (
     <Box data-testid="operator-queue" sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, backgroundColor: 'background.paper', borderRight: '1px solid', borderColor: 'divider' }}>

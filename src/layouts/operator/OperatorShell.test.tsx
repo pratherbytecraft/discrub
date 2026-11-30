@@ -119,6 +119,39 @@ describe('<OperatorShell />', () => {
     expect(screen.getByTestId('operator-queue-count')).toHaveTextContent('1 channel queued');
   });
 
+  // 2.2.11: ticked DMs are DMs in the queue line and under the tiles. Both read channels.
+  it('counts queued DMs as DMs, in the plural and the singular', () => {
+    const dmA = createMockChannel({ id: 'd1', name: 'alice', type: 1 });
+    const dmB = createMockChannel({ id: 'd2', name: 'bob', type: 1 });
+    const state = createAuthenticatedState();
+    state.guild = { ...state.guild, selectedGuild: null };
+    state.dm = { ...state.dm, dms: [dmA, dmB], selectedDms: [dmA, dmB] };
+    const { store, unmount } = renderWithProviders(<OperatorShell {...props} focusedView={false} />, { preloadedState: state });
+    expect(store.getState().dm.selectedDms).toHaveLength(2);
+    expect(screen.getByTestId('operator-queue-count')).toHaveTextContent('2 DMs queued');
+    expect(screen.getByTestId('op-export')).toHaveTextContent('2 DMs in the queue');
+    expect(screen.getByTestId('op-purge')).toHaveTextContent('2 DMs in the queue');
+    unmount();
+    const one = createAuthenticatedState();
+    one.guild = { ...one.guild, selectedGuild: null };
+    one.dm = { ...one.dm, dms: [dmA, dmB], selectedDms: [dmA] };
+    renderWithProviders(<OperatorShell {...props} focusedView={false} />, { preloadedState: one });
+    expect(screen.getByTestId('operator-queue-count')).toHaveTextContent('1 DM queued');
+    expect(screen.getByTestId('op-export')).toHaveTextContent('1 DM in the queue');
+  });
+
+  it('with no DM ticked the DMs segment asks for DMs, and one channel under a tile is singular', () => {
+    const empty = createAuthenticatedState();
+    empty.guild = { ...empty.guild, selectedGuild: null };
+    const { unmount } = renderWithProviders(<OperatorShell {...props} focusedView={false} />, { preloadedState: empty });
+    expect(screen.getByTestId('operator-queue-count')).toHaveTextContent('Tick DMs to build a queue.');
+    unmount();
+    const state = withChannel();
+    state.channel = { ...state.channel, selectedChannels: [general] };
+    renderWithProviders(<OperatorShell {...props} focusedView={false} />, { preloadedState: state });
+    expect(screen.getByTestId('op-export')).toHaveTextContent('1 channel in the queue');
+  });
+
   it('stops counting the queue as running once the run is over', () => {
     // A stopped Purge keeps its last progress for the summary (seen in the VM 2026-11-17: "0 done, 1 running, 0 queued" with nothing running).
     const state = withChannel();

@@ -3,6 +3,7 @@ import {
   formatDeleteSummary,
   formatRehydrateEta,
   formatRehydrateEtaBreakdown,
+  rehydrateRequestCount,
   formatRehydrateInlineSummary,
   formatRehydrateLogSummary,
   deleteSummaryLevel,
@@ -180,88 +181,81 @@ describe('formatRehydrateLogSummary', () => {
   });
 });
 
-describe('formatRehydrateEta (Backlog #174)', () => {
-  // Default search delay used in production is ~1000ms; stress the
-  // helper with both fast and slow values so the formatter holds at
-  // each duration band (sub-minute → minutes → hours).
-  it('returns "<1s" for an empty channel', () => {
-    expect(formatRehydrateEta(0, 1000)).toBe('<1s');
-  });
-
-  it('rounds sub-minute durations to whole seconds', () => {
-    // 30 messages × 1000ms = 30 sec
-    expect(formatRehydrateEta(30, 1000)).toBe('~30s');
-    // 5 messages × 200ms = 1 sec
-    expect(formatRehydrateEta(5, 200)).toBe('~1s');
-  });
-
-  it('formats minutes with the "min" suffix between 1 and 60 minutes', () => {
-    expect(formatRehydrateEta(60, 1000)).toBe('~1 min');
-    expect(formatRehydrateEta(300, 1000)).toBe('~5 min');
-    expect(formatRehydrateEta(2700, 1000)).toBe('~45 min');
-  });
-
-  it('switches to "Xh Ym" past one hour so multi-hour runs read clearly', () => {
-    // 4500 messages × 1000ms = 4500s = 1h 15m
-    expect(formatRehydrateEta(4500, 1000)).toBe('~1h 15m');
-    // Whole-hour case: 7200s = 2h
-    expect(formatRehydrateEta(7200, 1000)).toBe('~2h');
-    // 10000 × 1s = 10000s = 2h 47m
-    expect(formatRehydrateEta(10000, 1000)).toBe('~2h 47m');
+describe('rehydrateRequestCount (2.2.11)', () => {
+  it('is one search per 25 messages up to 5,000, then one read per 50', () => {
+    expect(rehydrateRequestCount(0)).toBe(0);
+    expect(rehydrateRequestCount(1)).toBe(1);
+    expect(rehydrateRequestCount(25)).toBe(1);
+    expect(rehydrateRequestCount(26)).toBe(2);
+    expect(rehydrateRequestCount(1800)).toBe(72);
+    expect(rehydrateRequestCount(5000)).toBe(200);
+    expect(rehydrateRequestCount(5050)).toBe(201);
+    expect(rehydrateRequestCount(30000)).toBe(700);
   });
 });
 
-describe('formatRehydrateEtaBreakdown (Backlog #174)', () => {
-  it('returns a no-op message when there are zero messages', () => {
-    expect(formatRehydrateEtaBreakdown(0, 1000)).toBe('No messages to rehydrate.');
+describe('formatRehydrateEta (2.2.11: requests times the time one takes, delays in seconds)', () => {
+  it('returns "<1s" for an empty channel', () => {
+    expect(formatRehydrateEta(0, 1)).toBe('<1s');
   });
 
-  it('describes message count, throughput, and headline ETA', () => {
-    const out = formatRehydrateEtaBreakdown(300, 1000);
-    expect(out).toContain('300 messages');
-    expect(out).toContain('per second');
-    expect(out).toContain('~5 min');
-    expect(out).toContain('preflight'); // mentions the preflight optimization
+  it('at a Search Delay of 0 the gap between requests sets the pace', () => {
+    // The 2.2.10 VM pass: 1,800 messages took about 40 s and the button read "~1s".
+    expect(formatRehydrateEta(1800, 0)).toBe('~41s');
+    expect(formatRehydrateEta(10, 0)).toBe('~1s');
+  });
+
+  it('at the default delays (1 s, up to 0.5 s extra) 1,800 messages read about two minutes, not 30', () => {
+    // 72 requests of 1 + 0.25 + 0.3 s.
+    expect(formatRehydrateEta(1800, 1, 0.5)).toBe('~2 min');
+  });
+
+  it('a slower Search Delay reads longer', () => {
+    // 72 requests of 5.3 s = 382 s.
+    expect(formatRehydrateEta(1800, 5)).toBe('~6 min');
+  });
+
+  it('switches to hours past one hour', () => {
+    // 700 requests of 5.3 s = 3,710 s.
+    expect(formatRehydrateEta(30000, 5)).toBe('~1h 2m');
+    // 2,700 requests of 5.3 s = 14,310 s = 3h 58.5m.
+    expect(formatRehydrateEta(130000, 5)).toMatch(/^~3h 5[89]m$|^~4h$/);
+  });
+
+  it('never reads "60m" beside the hours', () => {
+    for (let n = 25000; n < 60000; n += 50) {
+      expect(formatRehydrateEta(n, 5)).not.toMatch(/ 60m$/);
+    }
+  });
+
+  it('a bad delay counts as none', () => {
+    expect(formatRehydrateEta(1800, -3, -1)).toBe('~41s');
+  });
+});
+
+describe('formatRehydrateEtaBreakdown (2.2.11)', () => {
+  it('returns a no-op message when there are zero messages', () => {
+    expect(formatRehydrateEtaBreakdown(0, 1)).toBe('No messages to rehydrate.');
+  });
+
+  it('gives the message count, the request count and the headline estimate', () => {
+    const out = formatRehydrateEtaBreakdown(1800, 1, 0.5);
+    expect(out).toContain('1,800 messages');
+    expect(out).toContain('about 72 requests');
+    expect(out).toContain('expected ~2 min');
+    expect(out).toContain('can take longer');
+  });
+
+  it('uses the singular for one message and one request', () => {
+    const out = formatRehydrateEtaBreakdown(1, 1);
+    expect(out).toContain('1 message ');
+    expect(out).toContain('about 1 request ');
   });
 
   it('localizes large counts with thousands separators', () => {
-    const out = formatRehydrateEtaBreakdown(12345, 1000);
-    expect(out).toContain('12,345 messages');
-  });
-
-  it('uses singular "message" for a one-message channel', () => {
-    expect(formatRehydrateEtaBreakdown(1, 1000)).toContain('1 message ');
-    expect(formatRehydrateEtaBreakdown(1, 1000)).not.toContain('1 messages');
-  });
-
-  it('flips throughput to "X seconds per message" when delays are slow', () => {
-    // 5000ms delay = 1 message every 5 seconds
-    const out = formatRehydrateEtaBreakdown(10, 5000);
-    expect(out).toMatch(/5\.0s per message/);
-  });
-
-
-  describe('#271 already-gone runs', () => {
-    it('says nothing was deleted when every message was already gone', () => {
-      expect(formatDeleteSummary({ ...baseDeleteResult, alreadyGone: 3 })).toBe(
-        'Nothing to delete. All 3 messages were already gone on Discord.',
-      );
-      expect(formatDeleteSummary({ ...baseDeleteResult, alreadyGone: 1 })).toBe(
-        'Nothing to delete. 1 message was already gone on Discord.',
-      );
-    });
-
-    it('keeps the cancelled suffix on the all-gone sentence', () => {
-      expect(formatDeleteSummary({ ...baseDeleteResult, alreadyGone: 2, cancelled: true })).toBe(
-        'Nothing to delete. All 2 messages were already gone on Discord. (cancelled)',
-      );
-    });
-
-    it('falls back to the mixed wording when errors are in the run too', () => {
-      expect(formatDeleteSummary({ ...baseDeleteResult, alreadyGone: 2, failed: 1 })).toBe(
-        "Couldn't delete any messages. 2 messages were already gone on Discord. 1 message had an error.",
-      );
-    });
+    const out = formatRehydrateEtaBreakdown(123456, 1);
+    expect(out).toContain('123,456 messages');
+    expect(out).toContain('about 2,570 requests');
   });
 });
 

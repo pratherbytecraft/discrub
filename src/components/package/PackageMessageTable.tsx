@@ -83,7 +83,7 @@ import {
   formatRehydrateEtaBreakdown,
   formatRehydrateInlineSummary,
 } from '@features/package/packageStatusCopy';
-import { selectSearchDelay } from '@features/app/appSlice';
+import { selectDelayModifier, selectSearchDelay } from '@features/app/appSlice';
 import { setDiscrubCancelled } from '@features/app/appSlice';
 import { selectIsHeavyOperationRunning } from '@features/app/operationSelectors';
 import type { Message } from 'discrub-core/types/discord-types';
@@ -142,6 +142,7 @@ const PackageMessageTable = ({ channel }: PackageMessageTableProps) => {
   );
   const activeEnrichmentChannelId = useAppSelector(selectActiveEnrichmentChannelId);
   const searchDelay = useAppSelector(selectSearchDelay);
+  const delayModifier = useAppSelector(selectDelayModifier);
   const isHeavyOpRunning = useAppSelector(selectIsHeavyOperationRunning);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -668,7 +669,8 @@ const PackageMessageTable = ({ channel }: PackageMessageTableProps) => {
         disabledReason={enrichDisabledReason}
         isEnriching={isEnriching}
         thisChannelIsActive={enrichmentRunOnThisChannel}
-        searchDelayMs={searchDelay}
+        searchDelaySecs={searchDelay}
+        delayModifierSecs={delayModifier}
         onStart={() => handleEnrich(false)}
         onRefresh={() => handleEnrich(true)}
         onCancel={handleCancelEnrichment}
@@ -807,7 +809,7 @@ const PackageMessageTable = ({ channel }: PackageMessageTableProps) => {
           </Typography>
           {enrichmentStatus === 'idle' && selectedIds.length > REHYDRATE_HINT_MIN_SELECTION && (
             <Alert severity="info" sx={{ mt: 1 }} data-testid="package-delete-rehydrate-hint">
-              {t('pkgTable.staleSelectionHint', { eta: formatRehydrateEta(selectedIds.length, searchDelay) })}
+              {t('pkgTable.staleSelectionHint', { eta: formatRehydrateEta(selectedIds.length, searchDelay, delayModifier) })}
             </Alert>
           )}
         </DialogContent>
@@ -1401,8 +1403,9 @@ interface EnrichmentBannerProps {
   disabledReason: string | null;
   isEnriching: boolean;
   thisChannelIsActive: boolean;
-  /** Search delay in ms — drives the ETA estimate. */
-  searchDelayMs: number;
+  /** Search Delay and its random extra, in seconds. They drive the estimate. */
+  searchDelaySecs: number;
+  delayModifierSecs: number;
   onStart: () => void;
   onRefresh: () => void;
   onCancel: () => void;
@@ -1428,7 +1431,8 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
   disabledReason,
   isEnriching,
   thisChannelIsActive,
-  searchDelayMs,
+  searchDelaySecs,
+  delayModifierSecs,
   onStart,
   onRefresh,
   onCancel,
@@ -1496,7 +1500,7 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
           title={
             disabledReason
               ? disabledReason
-              : formatRehydrateEtaBreakdown(messageCount, searchDelayMs)
+              : formatRehydrateEtaBreakdown(messageCount, searchDelaySecs, delayModifierSecs)
           }
         >
           <span>
@@ -1547,7 +1551,7 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
         title={
           disabledReason
             ? disabledReason
-            : formatRehydrateEtaBreakdown(messageCount, searchDelayMs)
+            : formatRehydrateEtaBreakdown(messageCount, searchDelaySecs, delayModifierSecs)
         }
       >
         <span>
@@ -1558,7 +1562,7 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
             disabled={!canEnrich}
             onClick={retryOrStart}
           >
-            {t(retrying ? 'pkgTable.richDataRetry' : 'pkgTable.richDataLoad', { eta: formatRehydrateEta(messageCount, searchDelayMs) })}
+            {t(retrying ? 'pkgTable.richDataRetry' : 'pkgTable.richDataLoad', { eta: formatRehydrateEta(messageCount, searchDelaySecs, delayModifierSecs) })}
           </Button>
         </span>
       </Tooltip>

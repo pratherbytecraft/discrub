@@ -53,7 +53,7 @@ const OperatorRunCard = () => {
   const queueLine = (resume: { doneCount: number; total: number; thread?: { listed: boolean } } | null) =>
     resume && resume.thread?.listed !== false
       ? t('operator.resumeProgress', { done: resume.doneCount, total: resume.total })
-      : queued > 0 ? t('operator.queueCount', { count: queued }) : t('operator.queueNone');
+      : queued > 0 ? t('operator.queueCount', { count: queued, context: dmMode ? 'dm' : undefined }) : t('operator.queueNone');
   const openName = channel ? `#${channel.name}` : dm ? getDmName(dm) : '';
   const isForum = channel?.type === ChannelType.GUILD_FORUM || channel?.type === ChannelType.GUILD_MEDIA;
   const c = STATE_HEX[summary.stateColor] ?? STATE_HEX.neutral;

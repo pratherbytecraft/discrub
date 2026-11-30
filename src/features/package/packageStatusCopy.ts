@@ -163,27 +163,47 @@ export function formatRehydrateLogSummary(opts: {
   return sentence;
 }
 
+/** Messages one search request covers, and how far the search reaches (`runSearchPreflight`). */
+const REHYDRATE_SEARCH_PAGE = 25;
+const REHYDRATE_SEARCH_REACH = 5000;
+/** Messages one read around a message covers once the search has run out. */
+const REHYDRATE_AROUND_WINDOW = 50;
+/** discrub-core starts requests at least this far apart (500 ms gap, up to 150 ms more). */
+const REHYDRATE_GATE_SECS = 0.575;
+/** A usual round trip to Discord. */
+const REHYDRATE_ROUND_TRIP_SECS = 0.3;
+
+/**
+ * Requests a rich data load of `totalMessages` needs when every message is
+ * still on Discord: one search per 25 messages up to 5,000, then one read
+ * per 50. A message that is gone costs a request of its own, so a channel
+ * with many deleted messages takes more than this.
+ */
+export function rehydrateRequestCount(totalMessages: number): number {
+  if (totalMessages <= 0) return 0;
+  const searched = Math.min(totalMessages, REHYDRATE_SEARCH_REACH);
+  return Math.ceil(searched / REHYDRATE_SEARCH_PAGE) + Math.ceil((totalMessages - searched) / REHYDRATE_AROUND_WINDOW);
+}
+
 /**
  * Compact ETA shown on the rehydrate button label, e.g.
  *   `"~5 min"`, `"~1h 30m"`, `"~25s"`.
  *
- * Drives off `messages.length × searchDelayMs`. Real runs typically
- * finish faster (search preflight covers most messages without
- * per-message AROUND calls), so the estimate skews high — but a
- * worst-case figure is the right thing to show before the user
- * commits to the run. The breakdown helper below documents the
- * underlying assumptions.
+ * 2.2.11: requests times the time one request takes. A request takes the
+ * Search Delay (in seconds, plus half the random extra) and a round trip,
+ * and never less than the gap discrub-core keeps between requests. Before
+ * this it was message count times the delay read as milliseconds.
  *
- * Switches to `~Xh Ym` past the hour mark so multi-hour rehydrates
- * don't render as "~78 min" — at that scale a user is likely to
- * walk away from the tab and wants to plan around the duration.
+ * Switches to `~Xh Ym` past the hour mark.
  */
 export function formatRehydrateEta(
   totalMessages: number,
-  searchDelayMs: number,
+  searchDelaySecs: number,
+  delayModifierSecs = 0,
 ): string {
   if (totalMessages <= 0) return '<1s';
-  const totalSec = (totalMessages * searchDelayMs) / 1000;
+  const perRequest = Math.max(REHYDRATE_GATE_SECS, Math.max(0, searchDelaySecs) + Math.max(0, delayModifierSecs) / 2 + REHYDRATE_ROUND_TRIP_SECS);
+  const totalSec = rehydrateRequestCount(totalMessages) * perRequest;
   if (totalSec < 60) return `~${Math.max(1, Math.round(totalSec))}s`;
   if (totalSec < 3600) {
     const mins = Math.round(totalSec / 60);
@@ -192,25 +212,20 @@ export function formatRehydrateEta(
   const hours = Math.floor(totalSec / 3600);
   const minsRemainder = Math.round((totalSec % 3600) / 60);
   if (minsRemainder === 0) return `~${hours}h`;
+  if (minsRemainder === 60) return `~${hours + 1}h`;
   return `~${hours}h ${minsRemainder}m`;
 }
 
 /**
- * Multi-line breakdown surfaced on hover of the rehydrate button.
- * Shows what's driving the headline ETA so a user about to commit to
- * a long run knows whether their assumption ("~5 min") matches the
- * actual upper bound ("3,200 messages, ~1/sec, expected ~50 min").
+ * The line on hover of the rehydrate button: message count, request
+ * count and the headline ETA, plus what makes a run take longer.
  */
 export function formatRehydrateEtaBreakdown(
   totalMessages: number,
-  searchDelayMs: number,
+  searchDelaySecs: number,
+  delayModifierSecs = 0,
 ): string {
   if (totalMessages <= 0) return t('packageCopy.noMessagesToRehydrate');
-  const messagesPerSec = searchDelayMs > 0 ? 1000 / searchDelayMs : 0;
-  const rate =
-    messagesPerSec >= 1
-      ? t('packageCopy.ratePerSecond', { rate: messagesPerSec.toFixed(messagesPerSec >= 10 ? 0 : 1) })
-      : t('packageCopy.ratePerMessage', { seconds: (searchDelayMs / 1000).toFixed(1) });
-  const eta = formatRehydrateEta(totalMessages, searchDelayMs);
-  return t('packageCopy.etaBreakdown', { messages: messages(totalMessages), rate, eta });
+  const eta = formatRehydrateEta(totalMessages, searchDelaySecs, delayModifierSecs);
+  return t('packageCopy.etaBreakdown', { messages: messages(totalMessages), count: rehydrateRequestCount(totalMessages), eta });
 }

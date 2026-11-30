@@ -151,7 +151,7 @@ describe('ThreadLoadModal', () => {
       expect(mockOnLoad).toHaveBeenCalledWith('222');
     });
 
-    it('renders an "Archived" chip for archived threads', async () => {
+    it('says an archived thread is archived on its facts line, with no chip', async () => {
       mockSearch.mockResolvedValue({
         success: true,
         data: {
@@ -167,7 +167,9 @@ describe('ThreadLoadModal', () => {
 
       render(<ThreadLoadModal {...defaultProps} channel={textChannel} guildId="g1" />);
       expect(await screen.findByText('old-thread')).toBeInTheDocument();
-      expect(screen.getAllByText('Archived').length).toBeGreaterThan(0);
+      // 2.2.11: the facts line says it. The chip beside it cut that line short in German.
+      expect(screen.getByText(/archived .+ ago/)).toBeInTheDocument();
+      expect(screen.queryByText('Archived')).not.toBeInTheDocument();
     });
 
     // Backlog #252: rows carry an icon, a bold name, a facts line

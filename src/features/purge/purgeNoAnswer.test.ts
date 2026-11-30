@@ -165,7 +165,7 @@ describe('Purge with lost answers (2.2.11)', () => {
         return HttpResponse.error();
       }));
     });
-    afterEach(() => setOnline(true));
+    afterEach(() => { setOnline(true); });
 
     it('a delete that goes out while offline waits and is sent again: nothing is skipped or failed', async () => {
       // The connection drops as the fourth delete goes out.
