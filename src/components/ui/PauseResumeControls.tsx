@@ -80,6 +80,7 @@ export const useOperationHeadline = (): string => {
   if (summary.state === 'retrying') return t('operation.state.retrying', { time: countdown, attempt: summary.hold?.attempt, max: summary.hold?.max });
   if (summary.state === 'retryPaused') return t('operation.state.retryPaused', { max: summary.hold?.max });
   if (summary.state === 'discordWait') return t('operation.state.discordWait', { time: countdown });
+  if (summary.state === 'connectionWait') return t('operation.state.connectionWait');
   if (summary.state === 'storageFull') return t('operation.state.storageFull');
   return '';
 };
@@ -247,7 +248,7 @@ const PauseResumeControls = ({ label, progress, buttonsOnly = false, wrap = fals
               '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
             }}
           >
-            {(summary.state === 'restBreak' || summary.state === 'discordWait' || summary.state === 'storageFull') && <HoldIcon sx={{ fontSize: 11 }} />}
+            {(summary.state === 'restBreak' || summary.state === 'discordWait' || summary.state === 'connectionWait' || summary.state === 'storageFull') && <HoldIcon sx={{ fontSize: 11 }} />}
             {summary.state === 'retrying' && <RetryIcon sx={{ fontSize: 12 }} />}
             {summary.state === 'retryPaused' && <FailedIcon sx={{ fontSize: 12 }} />}
           </Box>

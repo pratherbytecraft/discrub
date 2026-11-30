@@ -2,7 +2,7 @@ import { setNetworkRetry, setNetworkRetryListener, startSleepWatch, type Network
 import type { store as appStore } from '@/app/store';
 import { addStatusEntry } from '@features/status/statusSlice';
 import { selectDiscrubCancelled, selectDiscrubPaused, setOperationHold } from '@features/app/appSlice';
-import { selectIsOperationRunning } from '@features/app/operationSelectors';
+import { selectIsHeavyOperationRunning, selectIsOperationRunning } from '@features/app/operationSelectors';
 import { isBrowserOnline } from '@/utils/operationLoopUtils';
 import { t } from '@/i18n';
 
@@ -14,8 +14,11 @@ type Store = Pick<typeof appStore, 'dispatch' | 'getState'>;
  * the third try without an answer reaches `onNetworkFailureStreak`, which
  * stops the run as before.
  *
- * - Offline, or after Stop, there is no retry: the pause and Resume path
- *   (withTransientRetry) and the old three-in-a-row count apply unchanged.
+ * - After Stop there is no retry. Offline with nothing heavy running there
+ *   is none either, so a click still fails at once.
+ * - Offline during a Purge, Export or Load All the request in hand waits
+ *   for the browser to say it is online again, then goes again with a
+ *   fresh count. Nothing is skipped and nobody has to click Resume.
  * - Stop ends a wait at once. Pause holds the retry until Resume.
  * - Each wait is on screen as the retry hold, and Retry now ends it early.
  * - A machine sleep clears the count, with one log line while a run is going.
@@ -38,8 +41,34 @@ export const installNetworkRetry = (store: Store, options: { sleepWatch?: boolea
   const SAME_MOMENT_MS = 2000;
   let lastRetry = { attempt: 0, at: 0 };
   let lastRecoveredAt = 0;
+  // True while the connection hold this module put up is on screen.
+  let offlineShown = false;
+
+  const waitsForConnection = () => !isBrowserOnline() && selectIsHeavyOperationRunning(store.getState());
+  const clearConnectionHold = () => {
+    offlineShown = false;
+    if ((store.getState().app.operationHold ?? null)?.kind === 'connectionWait') store.dispatch(setOperationHold(null));
+  };
 
   const onEvent = (event: NetworkRetryEvent) => {
+    if (event.type === 'offline') {
+      // Calls sent together go offline together: one line and one hold.
+      if (offlineShown) return;
+      const current = store.getState().app.operationHold ?? null;
+      if (current && current.kind !== 'discordWait' && current.kind !== 'retryWait') return;
+      offlineShown = true;
+      ownHoldUntil = null;
+      lastRetry = { attempt: 0, at: 0 };
+      store.dispatch(addStatusEntry({ level: 'warning', message: t('networkRetry.offline') }));
+      store.dispatch(setOperationHold({ kind: 'connectionWait' }));
+      return;
+    }
+    if (event.type === 'online') {
+      if (!offlineShown) return;
+      clearConnectionHold();
+      store.dispatch(addStatusEntry({ level: 'info', message: t('networkRetry.online') }));
+      return;
+    }
     if (event.type === 'retry') {
       const now = Date.now();
       if (event.attempt === lastRetry.attempt && now - lastRetry.at < SAME_MOMENT_MS) return;
@@ -63,6 +92,7 @@ export const installNetworkRetry = (store: Store, options: { sleepWatch?: boolea
     }
     if (event.type === 'failed') {
       clearOwnHold();
+      if (offlineShown) clearConnectionHold();
       lastRetry = { attempt: 0, at: 0 };
       return;
     }
@@ -78,10 +108,12 @@ export const installNetworkRetry = (store: Store, options: { sleepWatch?: boolea
 
   setNetworkRetryListener(onEvent);
   setNetworkRetry({
-    shouldRetry: () => isBrowserOnline() && !selectDiscrubCancelled(store.getState()),
+    shouldRetry: () => !selectDiscrubCancelled(store.getState()) && (isBrowserOnline() || waitsForConnection()),
     gate: () => {
       const state = store.getState();
       if (selectDiscrubCancelled(state)) return 'abort';
+      // Before the pause check, so a Pause while offline does not read as the connection coming back.
+      if (waitsForConnection()) return 'offline';
       if (selectDiscrubPaused(state)) return 'hold';
       // Retry now cleared the hold this module put up.
       if (ownHoldUntil !== null && (state.app.operationHold ?? null) === null) {

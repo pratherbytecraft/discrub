@@ -142,18 +142,155 @@ describe('Purge with lost answers (2.2.11)', () => {
     expect(store.getState().app.operationHold ?? null).toBeNull();
   });
 
-  it('offline: no retry in core, the run is not stopped as refused', async () => {
-    lose = { [IDS[1]]: 1 };
-    setOnline(false);
-    const done = run();
-    // The loop pauses for the connection; bring it back and resume.
-    await new Promise((r) => setTimeout(r, 300));
-    expect(lines().some((l) => l.startsWith('No answer from Discord. Trying again in'))).toBe(false);
-    expect(selectRequestsRefusedStopped(store.getState())).toBe(false);
-    setOnline(true);
-    store.dispatch(setDiscrubPaused(false));
-    await done;
-    expect(count(IDS[1])).toBeLessThanOrEqual(2);
+  describe('offline during the run', () => {
+    let down: boolean;
+    let droppedCalls: string[];
+    const goOffline = () => { down = true; setOnline(false); };
+    const goOnline = () => { down = false; setOnline(true); };
+    const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const until = async (check: () => boolean, ms = 5000) => {
+      const end = Date.now() + ms;
+      while (!check() && Date.now() < end) await tick(20);
+      expect(check()).toBe(true);
+    };
+
+    beforeEach(() => {
+      down = false;
+      droppedCalls = [];
+      setNetworkRetry({ onlineSettleSecs: 0.05 });
+      // Added last, so it sees every call first and lets it through while the connection is up.
+      server.use(http.all(`${API}/*`, ({ request }) => {
+        if (!down) return undefined;
+        droppedCalls.push(`${request.method} ${new URL(request.url).pathname}`);
+        return HttpResponse.error();
+      }));
+    });
+    afterEach(() => setOnline(true));
+
+    it('a delete that goes out while offline waits and is sent again: nothing is skipped or failed', async () => {
+      // The connection drops as the fourth delete goes out.
+      server.use(http.delete(`${API}/channels/:channelId/messages/${IDS[3]}`, () => {
+        if (droppedCalls.length === 0 && !down) goOffline();
+        return undefined;
+      }));
+      const done = run();
+      await until(() => store.getState().app.operationHold?.kind === 'connectionWait');
+      const sent = droppedCalls.length;
+      await tick(600);
+      // Nothing goes out while it waits, and the run has not moved on.
+      expect(droppedCalls.length).toBe(sent);
+      expect(remaining).toEqual(IDS.slice(3));
+      expect(lines().filter((l) => l.startsWith("Couldn't delete"))).toEqual([]);
+      goOnline();
+      const result = await done;
+      expect(result.payload).toMatchObject({ success: true });
+      expect(remaining).toEqual([]);
+      expect(lines().filter((l) => l === 'No connection. Waiting for it to come back')).toHaveLength(1);
+      expect(lines().filter((l) => l === 'Connection is back, carrying on')).toHaveLength(1);
+      expect(lines().some((l) => l.startsWith("Couldn't delete"))).toBe(false);
+      expect(lines().some((l) => l.startsWith('No answer from Discord'))).toBe(false);
+      expect(store.getState().app.operationHold ?? null).toBeNull();
+      expect(selectRequestsRefusedStopped(store.getState())).toBe(false);
+      expect(selectDiscrubCancelled(store.getState())).toBe(false);
+      // Every message deleted exactly once on Discord's side; only the held one was sent twice.
+      for (const id of IDS) expect(deleteCalls.filter((c) => c === id).length).toBe(1);
+    });
+
+    it('offline from the first search: the run waits, then deletes everything', async () => {
+      goOffline();
+      const done = run();
+      await until(() => store.getState().app.operationHold?.kind === 'connectionWait');
+      await tick(400);
+      expect(deleteCalls).toEqual([]);
+      expect(lines().some((l) => /retrying in/i.test(l))).toBe(false);
+      goOnline();
+      const result = await done;
+      expect(result.payload).toMatchObject({ success: true });
+      expect(remaining).toEqual([]);
+    });
+
+    it('the connection drops twice in one run: both waits end and nothing is skipped', async () => {
+      let drops = 0;
+      server.use(http.delete(`${API}/channels/:channelId/messages/:messageId`, ({ params }) => {
+        const id = String(params.messageId);
+        if (!down && ((id === IDS[2] && drops === 0) || (id === IDS[8] && drops === 1))) { drops += 1; goOffline(); }
+        return undefined;
+      }));
+      const done = run();
+      await until(() => store.getState().app.operationHold?.kind === 'connectionWait');
+      goOnline();
+      await until(() => drops === 2 && store.getState().app.operationHold?.kind === 'connectionWait');
+      goOnline();
+      const result = await done;
+      expect(result.payload).toMatchObject({ success: true });
+      expect(remaining).toEqual([]);
+      expect(lines().filter((l) => l === 'No connection. Waiting for it to come back')).toHaveLength(2);
+      expect(lines().some((l) => l.startsWith("Couldn't delete"))).toBe(false);
+    });
+
+    it('online again but Discord still gives no answer: the usual three tries, then the stop', async () => {
+      server.use(http.delete(`${API}/channels/:channelId/messages/${IDS[1]}`, () => {
+        if (!down && droppedCalls.length === 0) goOffline();
+        return undefined;
+      }));
+      const done = run();
+      await until(() => store.getState().app.operationHold?.kind === 'connectionWait');
+      // The browser says online, the requests still get nothing.
+      setOnline(true);
+      await done;
+      expect(selectRequestsRefusedStopped(store.getState()) || selectDiscrubCancelled(store.getState())).toBe(true);
+      expect(lines().some((l) => l.startsWith('Discord gave no answer 3 times in a row'))).toBe(true);
+      expect(remaining).toEqual(IDS.slice(1));
+      // One try offline, then three online.
+      expect(droppedCalls.filter((c) => c.endsWith(`/messages/${IDS[1]}`))).toHaveLength(4);
+    });
+
+    it('Stop during the wait ends the run at once', async () => {
+      server.use(http.delete(`${API}/channels/:channelId/messages/${IDS[2]}`, () => {
+        if (!down) goOffline();
+        return undefined;
+      }));
+      const done = run();
+      await until(() => store.getState().app.operationHold?.kind === 'connectionWait');
+      const sent = droppedCalls.length;
+      store.dispatch({ type: 'app/setDiscrubCancelled', payload: true });
+      await done;
+      expect(droppedCalls.length).toBe(sent);
+      expect(remaining).toEqual(IDS.slice(2));
+      expect(store.getState().app.operationHold ?? null).toBeNull();
+      expect(selectRequestsRefusedStopped(store.getState())).toBe(false);
+    });
+
+    it('Pause during the wait: the connection coming back does not restart the run, Resume does', async () => {
+      server.use(http.delete(`${API}/channels/:channelId/messages/${IDS[2]}`, () => {
+        if (!down && droppedCalls.length === 0) goOffline();
+        return undefined;
+      }));
+      const done = run();
+      await until(() => store.getState().app.operationHold?.kind === 'connectionWait');
+      store.dispatch(setDiscrubPaused(true));
+      await tick(400);
+      // Still offline: pausing is not read as the connection coming back.
+      expect(lines()).not.toContain('Connection is back, carrying on');
+      goOnline();
+      await tick(600);
+      expect(remaining).toEqual(IDS.slice(2));
+      store.dispatch(setDiscrubPaused(false));
+      const result = await done;
+      expect(result.payload).toMatchObject({ success: true });
+      expect(remaining).toEqual([]);
+    });
+
+    it('with nothing running, a call made offline fails at once and puts up no hold', async () => {
+      goOffline();
+      const { getDiscordService } = await import('@services/discordService');
+      const started = Date.now();
+      const result = await getDiscordService().getUser('token', '1');
+      expect(result.success).toBe(false);
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(store.getState().app.operationHold ?? null).toBeNull();
+      expect(lines()).not.toContain('No connection. Waiting for it to come back');
+    });
   });
 
   it('Stop during a wait ends the run at once and the message is not tried again', async () => {

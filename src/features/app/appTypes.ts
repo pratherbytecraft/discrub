@@ -32,6 +32,8 @@ export type OperationHold =
   | { kind: 'retryExhausted'; answer: string; loaded: number }
   /** 2.2.2: Discord answered 429 and the request waits until `until` before it goes again. */
   | { kind: 'discordWait'; until: number }
+  /** 2.2.11: the browser is offline and the request in hand waits for it to come back, then goes again. */
+  | { kind: 'connectionWait' }
   /** 2.2.5: a workspace page write hit the browser's storage quota; the run is paused at `loaded`. */
   | { kind: 'storageFull'; loaded: number };
 

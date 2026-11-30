@@ -79,4 +79,65 @@ describe('No answer from Discord', () => {
       expect(lines.some((l) => l.startsWith('No answer from Discord. Trying again'))).to.eq(false);
     });
   });
+
+  // 2.2.11: offline during a Load All. The page in hand waits for the
+  // browser to say it is online again, then loads. Nothing is skipped and
+  // nobody clicks Resume.
+  it('offline during a Load All: it waits for the connection, then loads every page', () => {
+    const page = (start: number, count: number) => Array.from({ length: count }, (_, i) => ({
+      id: String(700000000000000999n - BigInt(start + i)),
+      channel_id: '801000000000000001',
+      author: { id: '111222333444555666', username: 'discrub_tester', discriminator: '0', avatar: 'abc123avatar', global_name: 'Discrub Tester' },
+      content: `Message ${start + i + 1}`,
+      timestamp: new Date(2026, 1, 1, 0, 0, 999 - start - i).toISOString(),
+      edited_timestamp: null, tts: false, mention_everyone: false, mentions: [], mention_roles: [], attachments: [], embeds: [], reactions: [], pinned: false, type: 0,
+    }));
+    let down = false;
+    let dropped = 0;
+    let served = 0;
+    cy.intercept('GET', MESSAGES, (req) => {
+      if (down) { dropped += 1; req.reply({ forceNetworkError: true }); return; }
+      const before = new URL(req.url).searchParams.get('before');
+      // Pages of 100, 100 and 30.
+      const start = before ? Number(700000000000000999n - BigInt(before)) + 1 : 0;
+      served += 1;
+      req.reply(page(start, start >= 200 ? 30 : 100));
+    });
+    cy.contains('general').click();
+    cy.contains('[data-testid="message-feed-row"]', 'Message 1', { timeout: 30000 }).should('exist');
+    cy.window().then((win) => {
+      down = true;
+      Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    });
+    cy.contains('button', 'Load All').click();
+    cy.get('[role="dialog"]').contains('button', 'Load All').click();
+    cy.get('[data-testid="operation-state"]', { timeout: 15000 }).should('have.attr', 'data-state', 'connectionWait');
+    cy.get('[data-testid="operation-state-headline"]').should('have.text', 'Waiting for your connection');
+    cy.wait(3000);
+    cy.then(() => {
+      // One request went out and was dropped (the browser may send it more than once by itself); nothing new while waiting.
+      expect(served, 'pages served while offline').to.eq(1);
+    });
+    logLines().then((lines) => {
+      expect(lines.filter((l) => l === 'No connection. Waiting for it to come back')).to.have.length(1);
+      expect(lines.join('\n')).not.to.match(/retrying in|Paused/i);
+    });
+    cy.window().then((win) => {
+      down = false;
+      Object.defineProperty(win.navigator, 'onLine', { value: true, configurable: true });
+    });
+    cy.get('[data-testid="operation-state"]', { timeout: 15000 }).should('not.exist');
+    cy.window().its('__store__').invoke('getState').its('message.pagination.isLoadingAll', { timeout: 30000 }).should('not.eq', true);
+    logLines().then((lines) => {
+      expect(lines.filter((l) => l === 'Connection is back, carrying on')).to.have.length(1);
+      expect(lines.some((l) => /Load All complete: 230 messages/.test(l)), 'all 230 loaded: ' + lines.slice(-4).join(' | ')).to.eq(true);
+    });
+    cy.window().then((win) => {
+      const app = (win as any).__store__.getState().app;
+      expect(app.discrubPaused).to.eq(false);
+      expect(app.requestsRefusedStopped ?? false).to.eq(false);
+      expect(app.operationHold ?? null).to.eq(null);
+    });
+    cy.then(() => expect(dropped, 'requests dropped').to.be.greaterThan(0));
+  });
 });

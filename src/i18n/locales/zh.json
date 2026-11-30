@@ -232,6 +232,7 @@
       "retrying": "正在重试",
       "retryPaused": "重试后已暂停",
       "discordWait": "等待 Discord",
+      "connectionWait": "等待网络连接",
       "storageFull": "存储空间已满"
     }
   },
@@ -380,6 +381,8 @@
       "retryPausedSentence": "{{answer}}。请稍等片刻，然后点击继续，从已加载的{{count}}条接着进行。",
       "discordWait": "{{time}}后继续，Discord 要求等待",
       "discordWaitSentence": "Discord 时不时会要求等待。{{name}}会自行继续。",
+      "connectionWait": "正在等待网络连接",
+      "connectionWaitSentence": "连接恢复后，{{name}}会自行继续。",
       "storageFull": "浏览器存储空间已满",
       "storageFullSentence": "已在{{count}}条处暂停"
     }
@@ -2373,6 +2376,8 @@
     "retrying_one": "Discord 没有响应，{{count}}秒后重试",
     "retrying_other": "Discord 没有响应，{{count}}秒后重试",
     "recovered": "Discord 已响应，继续运行",
+    "offline": "没有网络连接，正在等待恢复",
+    "online": "网络连接已恢复，继续运行",
     "slept_one": "这台电脑休眠了{{count}}分钟，继续运行",
     "slept_other": "这台电脑休眠了{{count}}分钟，继续运行"
   },

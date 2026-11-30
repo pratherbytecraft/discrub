@@ -12,7 +12,7 @@ export type OperationTier = 'heavy' | 'light' | 'idle';
  * restBreak, retrying, retryPaused and discordWait (2.2.2) only apply to heavy operations; a
  * light operation is running and nothing is idle.
  */
-export type OperationState = 'idle' | 'running' | 'paused' | 'restBreak' | 'retrying' | 'retryPaused' | 'discordWait' | 'storageFull';
+export type OperationState = 'idle' | 'running' | 'paused' | 'restBreak' | 'retrying' | 'retryPaused' | 'discordWait' | 'connectionWait' | 'storageFull';
 export type OperationStateColor = 'neutral' | 'success' | 'warning' | 'info' | 'error';
 export interface OperationHoldView {
   /** Wall-clock ms the hold ends (rest break, retry wait). */
@@ -354,7 +354,7 @@ const selectBaseSummary = createSelector(
 );
 
 const STATE_COLORS: Record<OperationState, OperationStateColor> = {
-  idle: 'neutral', running: 'success', paused: 'warning', restBreak: 'warning', retrying: 'info', retryPaused: 'error', discordWait: 'warning', storageFull: 'error',
+  idle: 'neutral', running: 'success', paused: 'warning', restBreak: 'warning', retrying: 'info', retryPaused: 'error', discordWait: 'warning', connectionWait: 'warning', storageFull: 'error',
 };
 
 const operationName = (exportState: RootState['export'], purgeState: RootState['purge'], packageState: RootState['package'], messageState: RootState['message']): string => {
@@ -409,6 +409,13 @@ export const selectOperationSummary = createSelector(
         ...base, name, state: 'discordWait', stateColor: STATE_COLORS.discordWait,
         hold: { until: hold.until },
         sentence: t('operation.state.discordWaitSentence', { name }),
+      };
+    }
+    if (hold?.kind === 'connectionWait' && !base.isPaused) {
+      return {
+        ...base, name, state: 'connectionWait', stateColor: STATE_COLORS.connectionWait,
+        hold: {},
+        sentence: t('operation.state.connectionWaitSentence', { name }),
       };
     }
     if (base.isPaused) return { ...base, name, state: 'paused', stateColor: STATE_COLORS.paused };

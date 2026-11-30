@@ -231,6 +231,23 @@ describe('Pause/Resume Controls', () => {
       cy.window().its('__store__').invoke('getState').its('app.discrubPaused').should('eq', false);
     });
 
+    it('shows a wait for the connection, with no countdown and no Retry now (2.2.11)', () => {
+      cy.window().then((win) => {
+        start(win);
+        (win as any).__store__.dispatch({ type: 'app/setOperationHold', payload: { kind: 'connectionWait' } });
+      });
+      cy.get('[data-testid="operation-state"]').should('have.attr', 'data-state', 'connectionWait');
+      cy.get('[data-testid="operation-state-headline"]').should('have.text', 'Waiting for your connection');
+      cy.get('[data-testid="operation-state"]').should('have.attr', 'title').and('contain', "Export carries on by itself when it's back.");
+      cy.contains('button', 'Retry now').should('not.exist');
+      cy.get('[aria-label="Pause"]').should('be.visible');
+      cy.get('[aria-label="Stop"]').should('be.visible');
+      // Paused on top of it reads as paused.
+      cy.window().then((win) => (win as any).__store__.dispatch({ type: 'app/setDiscrubPaused', payload: true }));
+      cy.get('[aria-label="Resume"]').should('be.visible');
+      cy.get('[data-testid="operation-state"]').should('not.exist');
+    });
+
     it('shows a retry wait with the attempt, and Retry now ends the wait', () => {
       cy.window().then((win) => {
         start(win);

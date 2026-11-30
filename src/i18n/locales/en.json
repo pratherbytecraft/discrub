@@ -232,6 +232,7 @@
       "retrying": "Retrying",
       "retryPaused": "Paused after retries",
       "discordWait": "Waiting on Discord",
+      "connectionWait": "Waiting for connection",
       "storageFull": "Storage full"
     }
   },
@@ -380,6 +381,8 @@
       "retryPausedSentence": "{{answer}}. Wait a bit, then Resume to continue from {{count}} loaded.",
       "discordWait": "Resumes in {{time}}, Discord asked for a wait",
       "discordWaitSentence": "Discord asks for a wait every so often. {{name}} carries on by itself.",
+      "connectionWait": "Waiting for your connection",
+      "connectionWaitSentence": "{{name}} carries on by itself when it's back.",
       "storageFull": "Browser storage is full",
       "storageFullSentence": "paused at {{count}}"
     }
@@ -2373,6 +2376,8 @@
     "retrying_one": "No answer from Discord. Trying again in {{count}} second",
     "retrying_other": "No answer from Discord. Trying again in {{count}} seconds",
     "recovered": "Discord answered, carrying on",
+    "offline": "No connection. Waiting for it to come back",
+    "online": "Connection is back, carrying on",
     "slept_one": "This computer was asleep for {{count}} minute. Carrying on",
     "slept_other": "This computer was asleep for {{count}} minutes. Carrying on"
   },
