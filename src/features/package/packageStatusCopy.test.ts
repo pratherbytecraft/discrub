@@ -182,15 +182,36 @@ describe('formatRehydrateLogSummary', () => {
 });
 
 describe('rehydrateRequestCount (2.2.11)', () => {
-  it('is one search per 25 messages up to 5,000, then one read per 50', () => {
+  it('is one search per 25 messages up to 5,000, then one read per 4 of the user\'s messages', () => {
     expect(rehydrateRequestCount(0)).toBe(0);
     expect(rehydrateRequestCount(1)).toBe(1);
     expect(rehydrateRequestCount(25)).toBe(1);
     expect(rehydrateRequestCount(26)).toBe(2);
     expect(rehydrateRequestCount(1800)).toBe(72);
     expect(rehydrateRequestCount(5000)).toBe(200);
-    expect(rehydrateRequestCount(5050)).toBe(201);
-    expect(rehydrateRequestCount(30000)).toBe(700);
+    expect(rehydrateRequestCount(5004)).toBe(201);
+    expect(rehydrateRequestCount(5050)).toBe(213);
+    expect(rehydrateRequestCount(30000)).toBe(6450);
+  });
+
+  it('matches the pace of the 2.2.11 VM pass past the search limit', () => {
+    // 12,546 own messages in a Channel of 100,000: 888 reads brought in 3,562, about 4 a read.
+    // The count before this said 351 requests and "~3 min"; the run was on pace for about 20.
+    expect(rehydrateRequestCount(12546)).toBe(2087);
+    expect(formatRehydrateEta(12546, 0)).toBe('~20 min');
+  });
+
+  it('a DM between two people brings in about 13 a read', () => {
+    expect(rehydrateRequestCount(5000, true)).toBe(200);
+    expect(rehydrateRequestCount(5013, true)).toBe(201);
+    expect(rehydrateRequestCount(30000, true)).toBe(2124);
+    expect(formatRehydrateEta(12546, 0, 0, true)).toBe('~7 min');
+  });
+
+  it('the kind of conversation changes nothing under the search limit', () => {
+    for (const n of [1, 25, 1800, 5000]) {
+      expect(rehydrateRequestCount(n, true)).toBe(rehydrateRequestCount(n));
+    }
   });
 });
 
@@ -216,14 +237,14 @@ describe('formatRehydrateEta (2.2.11: requests times the time one takes, delays 
   });
 
   it('switches to hours past one hour', () => {
-    // 700 requests of 5.3 s = 3,710 s.
-    expect(formatRehydrateEta(30000, 5)).toBe('~1h 2m');
-    // 2,700 requests of 5.3 s = 14,310 s = 3h 58.5m.
-    expect(formatRehydrateEta(130000, 5)).toMatch(/^~3h 5[89]m$|^~4h$/);
+    // 1,000 requests of 5.3 s = 5,300 s.
+    expect(formatRehydrateEta(8200, 5)).toBe('~1h 28m');
+    // 6,450 requests of 5.3 s = 34,185 s = 9h 29.75m.
+    expect(formatRehydrateEta(30000, 5)).toBe('~9h 30m');
   });
 
   it('never reads "60m" beside the hours', () => {
-    for (let n = 25000; n < 60000; n += 50) {
+    for (let n = 5000; n < 12000; n += 10) {
       expect(formatRehydrateEta(n, 5)).not.toMatch(/ 60m$/);
     }
   });
@@ -252,10 +273,16 @@ describe('formatRehydrateEtaBreakdown (2.2.11)', () => {
     expect(out).toContain('about 1 request ');
   });
 
+  it('counts a DM between two people at its own rate', () => {
+    const out = formatRehydrateEtaBreakdown(30000, 0, 0, true);
+    expect(out).toContain('about 2,124 requests');
+    expect(out).toContain('expected ~20 min');
+  });
+
   it('localizes large counts with thousands separators', () => {
     const out = formatRehydrateEtaBreakdown(123456, 1);
     expect(out).toContain('123,456 messages');
-    expect(out).toContain('about 2,570 requests');
+    expect(out).toContain('about 29,814 requests');
   });
 });
 

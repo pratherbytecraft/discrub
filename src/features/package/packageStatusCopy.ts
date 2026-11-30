@@ -166,8 +166,17 @@ export function formatRehydrateLogSummary(opts: {
 /** Messages one search request covers, and how far the search reaches (`runSearchPreflight`). */
 const REHYDRATE_SEARCH_PAGE = 25;
 const REHYDRATE_SEARCH_REACH = 5000;
-/** Messages one read around a message covers once the search has run out. */
-const REHYDRATE_AROUND_WINDOW = 50;
+/**
+ * Of the user's own messages, how many one read around a message brings in
+ * once the search has run out. A read returns 50 messages of the whole
+ * conversation and about half of them are new ground, so it is the target
+ * plus the user's share of 25. In a DM between two people that is about 13.
+ * Anywhere else the share is not known; 4 is what a one in eight share gives
+ * and what the 2.2.11 VM pass measured (12,546 own messages in a Channel of
+ * 100,000).
+ */
+const REHYDRATE_OWN_PER_READ_DM = 13;
+const REHYDRATE_OWN_PER_READ_SHARED = 4;
 /** discrub-core starts requests at least this far apart (500 ms gap, up to 150 ms more). */
 const REHYDRATE_GATE_SECS = 0.575;
 /** A usual round trip to Discord. */
@@ -176,13 +185,15 @@ const REHYDRATE_ROUND_TRIP_SECS = 0.3;
 /**
  * Requests a rich data load of `totalMessages` needs when every message is
  * still on Discord: one search per 25 messages up to 5,000, then one read
- * per 50. A message that is gone costs a request of its own, so a channel
+ * per 13 in a DM between two people (`oneToOne`) and one per 4 anywhere
+ * else. A message that is gone costs a request of its own, so a channel
  * with many deleted messages takes more than this.
  */
-export function rehydrateRequestCount(totalMessages: number): number {
+export function rehydrateRequestCount(totalMessages: number, oneToOne = false): number {
   if (totalMessages <= 0) return 0;
   const searched = Math.min(totalMessages, REHYDRATE_SEARCH_REACH);
-  return Math.ceil(searched / REHYDRATE_SEARCH_PAGE) + Math.ceil((totalMessages - searched) / REHYDRATE_AROUND_WINDOW);
+  const perRead = oneToOne ? REHYDRATE_OWN_PER_READ_DM : REHYDRATE_OWN_PER_READ_SHARED;
+  return Math.ceil(searched / REHYDRATE_SEARCH_PAGE) + Math.ceil((totalMessages - searched) / perRead);
 }
 
 /**
@@ -200,10 +211,11 @@ export function formatRehydrateEta(
   totalMessages: number,
   searchDelaySecs: number,
   delayModifierSecs = 0,
+  oneToOne = false,
 ): string {
   if (totalMessages <= 0) return '<1s';
   const perRequest = Math.max(REHYDRATE_GATE_SECS, Math.max(0, searchDelaySecs) + Math.max(0, delayModifierSecs) / 2 + REHYDRATE_ROUND_TRIP_SECS);
-  const totalSec = rehydrateRequestCount(totalMessages) * perRequest;
+  const totalSec = rehydrateRequestCount(totalMessages, oneToOne) * perRequest;
   if (totalSec < 60) return `~${Math.max(1, Math.round(totalSec))}s`;
   if (totalSec < 3600) {
     const mins = Math.round(totalSec / 60);
@@ -224,8 +236,9 @@ export function formatRehydrateEtaBreakdown(
   totalMessages: number,
   searchDelaySecs: number,
   delayModifierSecs = 0,
+  oneToOne = false,
 ): string {
   if (totalMessages <= 0) return t('packageCopy.noMessagesToRehydrate');
-  const eta = formatRehydrateEta(totalMessages, searchDelaySecs, delayModifierSecs);
-  return t('packageCopy.etaBreakdown', { messages: messages(totalMessages), count: rehydrateRequestCount(totalMessages), eta });
+  const eta = formatRehydrateEta(totalMessages, searchDelaySecs, delayModifierSecs, oneToOne);
+  return t('packageCopy.etaBreakdown', { messages: messages(totalMessages), count: rehydrateRequestCount(totalMessages, oneToOne), eta });
 }

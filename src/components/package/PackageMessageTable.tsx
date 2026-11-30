@@ -94,6 +94,7 @@ import type {
   PackageChannel,
   PackageMessage,
 } from '@features/package/packageTypes';
+import { PACKAGE_CHANNEL_TYPE } from '@features/package/packageTypes';
 import { parseDiscordTimestamp } from '@/utils/packageAnalyticsUtils';
 import EditMessageModal from '@components/modals/EditMessageModal';
 import ReactionModal from '@components/modals/ReactionModal';
@@ -671,6 +672,7 @@ const PackageMessageTable = ({ channel }: PackageMessageTableProps) => {
         thisChannelIsActive={enrichmentRunOnThisChannel}
         searchDelaySecs={searchDelay}
         delayModifierSecs={delayModifier}
+        oneToOne={channel.type === PACKAGE_CHANNEL_TYPE.DM}
         onStart={() => handleEnrich(false)}
         onRefresh={() => handleEnrich(true)}
         onCancel={handleCancelEnrichment}
@@ -809,7 +811,7 @@ const PackageMessageTable = ({ channel }: PackageMessageTableProps) => {
           </Typography>
           {enrichmentStatus === 'idle' && selectedIds.length > REHYDRATE_HINT_MIN_SELECTION && (
             <Alert severity="info" sx={{ mt: 1 }} data-testid="package-delete-rehydrate-hint">
-              {t('pkgTable.staleSelectionHint', { eta: formatRehydrateEta(selectedIds.length, searchDelay, delayModifier) })}
+              {t('pkgTable.staleSelectionHint', { eta: formatRehydrateEta(selectedIds.length, searchDelay, delayModifier, channel.type === PACKAGE_CHANNEL_TYPE.DM) })}
             </Alert>
           )}
         </DialogContent>
@@ -1406,6 +1408,8 @@ interface EnrichmentBannerProps {
   /** Search Delay and its random extra, in seconds. They drive the estimate. */
   searchDelaySecs: number;
   delayModifierSecs: number;
+  /** A DM between two people: past the search limit a read brings in more of the user's messages. */
+  oneToOne: boolean;
   onStart: () => void;
   onRefresh: () => void;
   onCancel: () => void;
@@ -1433,6 +1437,7 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
   thisChannelIsActive,
   searchDelaySecs,
   delayModifierSecs,
+  oneToOne,
   onStart,
   onRefresh,
   onCancel,
@@ -1500,7 +1505,7 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
           title={
             disabledReason
               ? disabledReason
-              : formatRehydrateEtaBreakdown(messageCount, searchDelaySecs, delayModifierSecs)
+              : formatRehydrateEtaBreakdown(messageCount, searchDelaySecs, delayModifierSecs, oneToOne)
           }
         >
           <span>
@@ -1551,7 +1556,7 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
         title={
           disabledReason
             ? disabledReason
-            : formatRehydrateEtaBreakdown(messageCount, searchDelaySecs, delayModifierSecs)
+            : formatRehydrateEtaBreakdown(messageCount, searchDelaySecs, delayModifierSecs, oneToOne)
         }
       >
         <span>
@@ -1562,7 +1567,7 @@ const EnrichmentBanner = memo(function EnrichmentBanner({
             disabled={!canEnrich}
             onClick={retryOrStart}
           >
-            {t(retrying ? 'pkgTable.richDataRetry' : 'pkgTable.richDataLoad', { eta: formatRehydrateEta(messageCount, searchDelaySecs, delayModifierSecs) })}
+            {t(retrying ? 'pkgTable.richDataRetry' : 'pkgTable.richDataLoad', { eta: formatRehydrateEta(messageCount, searchDelaySecs, delayModifierSecs, oneToOne) })}
           </Button>
         </span>
       </Tooltip>
