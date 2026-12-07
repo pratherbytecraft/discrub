@@ -20,12 +20,15 @@ export const PAGE_CLOSED = 'pageClosed';
 /** Time for the closing page to be gone before the background looks again. */
 export const PAGE_CLOSE_SETTLE_MS = 5000;
 
+/** The tabs Discrub can open in. */
+const DISCORD_TAB_URLS = ['*://discord.com/*', '*://*.discord.com/*'];
+
 /**
- * True when some Discrub page answers. No timeout on purpose: a page
- * busy with an export may answer late, and a wrong "no page" would
- * reload it away. The callback fires at once when nothing listens.
+ * Asks the pages `runtime.sendMessage` reaches: a Discrub page in its own
+ * tab, and on Chrome one framed inside a Discord tab as well. The callback
+ * fires at once when nothing listens.
  */
-export const anyPageOpen = (): Promise<boolean> =>
+const askExtensionPages = (): Promise<boolean> =>
   new Promise((resolve) => {
     try {
       chrome.runtime.sendMessage({ action: PAGE_OPEN_CHECK }, (response?: { open?: boolean }) => {
@@ -36,6 +39,56 @@ export const anyPageOpen = (): Promise<boolean> =>
       resolve(false);
     }
   });
+
+/**
+ * Asks every Discord tab. Firefox does not deliver `runtime.sendMessage`
+ * to an extension page framed inside a web page, and that is where
+ * Discrub normally runs, so 2.2.10 saw no page there and let the update
+ * close a run (support mail 2026-12-10). `tabs.sendMessage` reaches both
+ * the framed page and the content script, and either may answer.
+ */
+const askDiscordTabs = (): Promise<boolean> =>
+  new Promise((resolve) => {
+    try {
+      if (!chrome.tabs?.query) {
+        resolve(false);
+        return;
+      }
+      chrome.tabs.query({ url: DISCORD_TAB_URLS }, (tabs) => {
+        void chrome.runtime.lastError;
+        const ids = (tabs ?? []).map((tab) => tab.id).filter((id): id is number => typeof id === 'number');
+        let left = ids.length;
+        if (left === 0) {
+          resolve(false);
+          return;
+        }
+        const done = (open: boolean) => {
+          if (open) resolve(true);
+          else if (--left === 0) resolve(false);
+        };
+        ids.forEach((id) => {
+          try {
+            chrome.tabs.sendMessage(id, { action: PAGE_OPEN_CHECK }, (response?: { open?: boolean }) => {
+              void chrome.runtime.lastError;
+              done(response?.open === true);
+            });
+          } catch {
+            done(false);
+          }
+        });
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+
+/**
+ * True when some Discrub page answers. No timeout on purpose: a page
+ * busy with an export may answer late, and a wrong "no page" would
+ * reload it away.
+ */
+export const anyPageOpen = async (): Promise<boolean> =>
+  (await askExtensionPages()) || (await askDiscordTabs());
 
 /**
  * Installs the waiting update unless a Discrub page is open. The waiting
@@ -72,6 +125,10 @@ export const setupUpdateHold = (): void => {
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, PAGE_CLOSE_SETTLE_MS));
+      // Two close messages can arrive for one overlay (the page and the
+      // content script both say so); only the first may reload.
+      const still = await chrome.storage?.local?.get(UPDATE_PENDING_KEY);
+      if (!still?.[UPDATE_PENDING_KEY]) return;
       await applyUpdateIfNoPages();
     })();
     return false;

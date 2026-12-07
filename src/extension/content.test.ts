@@ -1471,6 +1471,68 @@ describe('Content Script', () => {
     });
   });
 
+  describe('Update hold check (pageOpenCheck)', () => {
+    const ask = () => {
+      const sendResponse = vi.fn();
+      messageListener({ action: 'pageOpenCheck' }, {} as chrome.runtime.MessageSender, sendResponse);
+      return sendResponse;
+    };
+    const open = () => messageListener({ action: 'injectOverlay' }, {} as chrome.runtime.MessageSender, vi.fn());
+
+    it('stays silent while the overlay is closed, so another tab can answer', () => {
+      expect(ask()).not.toHaveBeenCalled();
+    });
+
+    it('answers open while the overlay is open', () => {
+      open();
+      expect(ask()).toHaveBeenCalledWith({ open: true });
+    });
+
+    it('answers open with Classic in the overlay, which has no page of its own to answer on Firefox', () => {
+      open();
+      const iframe = document.getElementById('discrub-iframe') as HTMLIFrameElement;
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'discrub:launch', version: 'classic' },
+          source: iframe.contentWindow,
+        }),
+      );
+      expect(iframe.src).toContain('classic');
+      expect(ask()).toHaveBeenCalledWith({ open: true });
+    });
+
+    it('answers open while the overlay is minimized', () => {
+      open();
+      messageListener({ action: 'minimizeOverlay' }, {} as chrome.runtime.MessageSender, vi.fn());
+      expect(ask()).toHaveBeenCalledWith({ open: true });
+    });
+
+    it('stops answering and tells the background once the overlay is closed', () => {
+      open();
+      (mockChrome.runtime.sendMessage as any).mockClear?.();
+      messageListener({ action: 'closeOverlay' }, {} as chrome.runtime.MessageSender, vi.fn());
+      expect(ask()).not.toHaveBeenCalled();
+      expect(mockChrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'pageClosed' });
+    });
+
+    it('stops answering and tells the background when the Discord tab goes away with the overlay open', () => {
+      open();
+      (mockChrome.runtime.sendMessage as any).mockClear?.();
+      window.dispatchEvent(new Event('pagehide'));
+      expect(ask()).not.toHaveBeenCalled();
+      expect(mockChrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'pageClosed' });
+      window.dispatchEvent(new Event('pageshow'));
+      expect(ask()).toHaveBeenCalledWith({ open: true });
+    });
+
+    it('says nothing on pagehide when the overlay was never opened', () => {
+      (mockChrome.runtime.sendMessage as any).mockClear?.();
+      window.dispatchEvent(new Event('pagehide'));
+      expect(mockChrome.runtime.sendMessage).not.toHaveBeenCalledWith({ action: 'pageClosed' });
+      window.dispatchEvent(new Event('pageshow'));
+    });
+  });
+
   describe('isOverlayOpen message', () => {
     it('should return false when overlay not open', () => {
       const sendResponse = vi.fn();

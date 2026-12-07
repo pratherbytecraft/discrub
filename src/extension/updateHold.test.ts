@@ -16,7 +16,17 @@ const fakeChrome = () => {
   const listeners = { update: [] as Listener[], message: [] as Listener[], installed: [] as Listener[] };
   /** What an open page would answer, or undefined when no page is open. */
   let pageAnswer: { open: boolean } | undefined;
+  /** Discord tabs by id, each with what a `tabs.sendMessage` to it answers. */
+  const discordTabs = new Map<number, { open: boolean } | undefined>();
   const chromeMock = {
+    tabs: {
+      query: vi.fn((_info: unknown, callback: (tabs: Array<{ id: number }>) => void) => {
+        callback([...discordTabs.keys()].map((id) => ({ id })));
+      }),
+      sendMessage: vi.fn((id: number, _message: unknown, callback?: (response?: unknown) => void) => {
+        callback?.(discordTabs.get(id));
+      }),
+    },
     runtime: {
       id: 'test',
       lastError: undefined as { message: string } | undefined,
@@ -48,6 +58,10 @@ const fakeChrome = () => {
     listeners,
     setPageOpen: (open: boolean) => {
       pageAnswer = open ? { open: true } : undefined;
+    },
+    /** A Discord tab; `open` says whether Discrub is open inside it. */
+    setDiscordTab: (id: number, open: boolean) => {
+      discordTabs.set(id, open ? { open: true } : undefined);
     },
   };
 };
@@ -139,6 +153,67 @@ describe('update hold, background side', () => {
     env.listeners.update[0]({ version: '2.2.11' });
     await vi.runAllTimersAsync();
     expect(env.stored.has(UPDATE_PENDING_KEY)).toBe(false);
+  });
+
+  it('holds the update when Discrub is open inside a Discord tab that only a tab message reaches (Firefox)', async () => {
+    env.setPageOpen(false);
+    env.setDiscordTab(7, true);
+    env.listeners.update[0]({ version: '2.2.12' });
+    await vi.runAllTimersAsync();
+    expect(env.chromeMock.runtime.reload).not.toHaveBeenCalled();
+    expect(env.stored.get(UPDATE_PENDING_KEY)).toBe('2.2.12');
+    expect(env.chromeMock.tabs.sendMessage).toHaveBeenCalledWith(7, { action: PAGE_OPEN_CHECK }, expect.any(Function));
+  });
+
+  it('asks every Discord tab and holds when any one of them has Discrub open', async () => {
+    env.setPageOpen(false);
+    env.setDiscordTab(1, false);
+    env.setDiscordTab(2, true);
+    env.setDiscordTab(3, false);
+    env.listeners.update[0]({ version: '2.2.12' });
+    await vi.runAllTimersAsync();
+    expect(env.chromeMock.runtime.reload).not.toHaveBeenCalled();
+  });
+
+  it('installs at once when Discord tabs are open but none has Discrub open', async () => {
+    env.setPageOpen(false);
+    env.setDiscordTab(1, false);
+    env.setDiscordTab(2, false);
+    env.listeners.update[0]({ version: '2.2.12' });
+    await vi.runAllTimersAsync();
+    expect(env.chromeMock.runtime.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs a held update once Discrub is closed in the Discord tab', async () => {
+    env.setPageOpen(false);
+    env.setDiscordTab(7, true);
+    env.listeners.update[0]({ version: '2.2.12' });
+    await vi.runAllTimersAsync();
+    env.setDiscordTab(7, false);
+    env.listeners.message.forEach((l) => l({ action: PAGE_CLOSED }, {}, vi.fn()));
+    await vi.advanceTimersByTimeAsync(PAGE_CLOSE_SETTLE_MS);
+    expect(env.chromeMock.runtime.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads once when the page and the content script both say the overlay closed', async () => {
+    env.setPageOpen(false);
+    env.setDiscordTab(7, true);
+    env.listeners.update[0]({ version: '2.2.12' });
+    await vi.runAllTimersAsync();
+    env.setDiscordTab(7, false);
+    env.listeners.message.forEach((l) => l({ action: PAGE_CLOSED }, {}, vi.fn()));
+    env.listeners.message.forEach((l) => l({ action: PAGE_CLOSED }, {}, vi.fn()));
+    await vi.runAllTimersAsync();
+    expect(env.chromeMock.runtime.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask the tabs when a page already answered', async () => {
+    env.setPageOpen(true);
+    env.setDiscordTab(7, false);
+    env.listeners.update[0]({ version: '2.2.12' });
+    await vi.runAllTimersAsync();
+    expect(env.chromeMock.tabs.query).not.toHaveBeenCalled();
+    expect(env.chromeMock.runtime.reload).not.toHaveBeenCalled();
   });
 
   it('forgets the waiting version once an install or update has happened', async () => {

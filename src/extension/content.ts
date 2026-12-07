@@ -417,7 +417,37 @@ function closeFullscreenOverlay(): void {
   overlayState.iframeElement = null;
 
   console.log('[Discrub Content] Fullscreen overlay closed');
+  announceOverlayClosed();
 }
+
+/**
+ * Update hold (see updateHold.ts; the names are repeated here because a
+ * content script cannot import a shared chunk). The background asks each
+ * Discord tab whether Discrub is open before it installs an update. This
+ * script answers for its overlay, whatever is inside it: on Firefox,
+ * Classic loads with no wrapper page and has nothing else to answer.
+ */
+const PAGE_OPEN_CHECK = 'pageOpenCheck';
+const PAGE_CLOSED = 'pageClosed';
+let tabClosing = false;
+
+/** Tells the background the overlay is gone, so a waiting update can install. */
+function announceOverlayClosed(): void {
+  try {
+    if (!isExtensionContextValid()) return;
+    void Promise.resolve(chrome.runtime.sendMessage({ action: PAGE_CLOSED })).catch(() => undefined);
+  } catch {
+    // The extension is already gone.
+  }
+}
+
+window.addEventListener('pageshow', () => {
+  tabClosing = false;
+});
+window.addEventListener('pagehide', () => {
+  tabClosing = true;
+  if (overlayState.isOpen && !isOverlayStale()) announceOverlayClosed();
+});
 
 /**
  * Minimize overlay to floating tab
@@ -1085,6 +1115,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   console.log('[Discrub Content] Received message:', message.action);
 
   switch (message.action) {
+    case PAGE_OPEN_CHECK: {
+      // Answer only when the overlay is really there; silence lets another
+      // frame in this tab, or another tab, answer instead.
+      if (!overlayState.isOpen || tabClosing || isOverlayStale()) return false;
+      sendResponse({ open: true });
+      return false;
+    }
+
     case 'getToken': {
       const token = getDiscordToken();
       cachedToken = token;
