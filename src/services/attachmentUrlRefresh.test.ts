@@ -142,6 +142,38 @@ describe('signed attachment URL refresh', () => {
     expect(transport).toHaveBeenCalledWith(newProxy);
   });
 
+  it('uses a still-valid saved proxy when a refreshed embed returns only a direct URL', async () => {
+    const savedDirect = signed(NOW / 1000 + 30);
+    const savedProxy = signed(NOW / 1000 + 3600, 'saved', 'media.discordapp.net');
+    const saved = {
+      ...message(),
+      attachments: [],
+      embeds: [{ image: { url: savedDirect, proxy_url: savedProxy } }],
+    };
+    const refreshed = { ...saved, embeds: [{ image: { url: newUrl } }] };
+    const { refresher, fetchMessage } = setup(refreshed);
+    const blob = new Blob(['image']);
+    const transport = vi.fn(async (url: string) => url === savedProxy
+      ? { success: true, data: blob }
+      : { success: false, data: null });
+
+    const result = await refresher.download([savedProxy, savedDirect], saved, transport);
+
+    expect(result.data).toBe(blob);
+    expect(transport.mock.calls.map(([url]) => url)).toEqual([savedProxy]);
+    expect(fetchMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the expired saved URLs when a renewed candidate is available', async () => {
+    const { refresher } = setup(message(newUrl, ''));
+    const transport = vi.fn(async (_url: string) => ({ success: false, data: null, status: 415 }));
+
+    const result = await refresher.download([oldProxy, oldUrl], message(), transport);
+
+    expect(result.data).toBeNull();
+    expect(transport.mock.calls.map(([url]) => url)).toEqual([newUrl]);
+  });
+
   it.each([403, 404])('revalidates apparently valid links once after HTTP %s', async status => {
     const apparentlyValid = signed(NOW / 1000 + 3600, 'revoked');
     const apparentlyValidProxy = signed(NOW / 1000 + 3600, 'revoked', 'media.discordapp.net');

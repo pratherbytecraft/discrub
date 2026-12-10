@@ -268,10 +268,20 @@ export class AttachmentUrlRefresher {
     if (!newPair || newPair.urls.length === 0) return original;
     if (oldPair.key.includes('embed:') && !oldPair.urls.some(url =>
       newPair.urls.some(newUrl => identity(url) === identity(newUrl)))) return original;
+
+    const now = this.now();
+    const fallback = original.filter((value) => {
+      const url = attachmentUrl(value);
+      const expiry = url ? attachmentExpiry(url) : 0;
+      return expiry === 0 || expiry > now;
+    });
     // Preserve web-mode proxy preference, including its CORS behavior.
-    const preferredHost = (() => { try { return new URL(original[0]).hostname; } catch { return ''; } })();
-    return [...new Set(newPair.urls)].sort((a, b) =>
-      Number(new URL(b).hostname === preferredHost) - Number(new URL(a).hostname === preferredHost));
+    const hostOf = (value: string) => {
+      try { return new URL(value).hostname; } catch { return ''; }
+    };
+    const preferredHost = hostOf(original[0]);
+    return urlsOf(...newPair.urls, ...fallback).sort((a, b) =>
+      Number(hostOf(b) === preferredHost) - Number(hostOf(a) === preferredHost));
   }
 
   async download(urls: Array<string | undefined>, message: Message,
