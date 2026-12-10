@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Message } from 'discrub-core/types/discord-types';
 import { getMessages } from '@services/workspaceStore';
-import { messageMediaNeedsRefresh } from '@services/attachmentUrlRefresh';
+import { mergeRefreshedAttachmentUrls, messageMediaNeedsRefresh } from '@services/attachmentUrlRefresh';
 import { refreshWorkspaceMessageMedia } from '@services/messageMediaRefresh';
 
 export const MAIN_CONTAINER = 'main';
@@ -175,11 +175,7 @@ export async function hydrateMessages(container: string, source: HydrationSource
     const message = found.get(id);
     if (message) out.push(message);
   }
-  const refreshed = await refreshWorkspaceMessageMedia(out, source);
-  const changed = refreshed.filter((message, index) => message !== out[index]
-    && (keep || cache.has(keyOf(container, message.id))));
-  if (changed.length > 0) cacheMessages(container, changed);
-  return refreshed;
+  return out;
 }
 
 /** Everything cached for a container, for a scan when the store is not available. */
@@ -202,7 +198,8 @@ export function cachedMessagesOf(container: string): Message[] {
 export function useHydratedMessages(container: string, source: HydrationSource, ids: readonly string[]): ReadonlyMap<string, Message> {
   const seen = useSyncExternalStore(subscribeToMessageCache, messageCacheVersion, messageCacheVersion);
   const [fetched, setFetched] = useState<{ key: string; byId: ReadonlyMap<string, Message> }>(EMPTY_FETCHED);
-  const fetchedKey = `${container}|${source.cid}`;
+  const { wid, cid } = source;
+  const fetchedKey = JSON.stringify([container, wid, cid]);
   const map = useMemo(() => {
     const out = new Map<string, Message>();
     const read = fetched.key === fetchedKey ? fetched.byId : null;
@@ -218,15 +215,15 @@ export function useHydratedMessages(container: string, source: HydrationSource, 
   // Ask the store for what is missing, once per set of missing ids.
   const askedRef = useRef<string>('');
   useEffect(() => {
-    if (!source.wid || !source.cid) return;
-    const missing = ids.filter((id) => !map.has(id) || messageMediaNeedsRefresh(map.get(id)));
+    if (!wid || !cid) return;
+    const missing = ids.filter((id) => !map.has(id));
     if (missing.length === 0) return;
-    const signature = `${container}|${source.cid}|${missing.join(',')}`;
+    const signature = JSON.stringify([fetchedKey, missing]);
     if (askedRef.current === signature) return;
     askedRef.current = signature;
     // The signature stays, so ids the store does not have either are not
     // asked for again until the set of missing ids changes.
-    void hydrateMessages(container, source, missing).then((read) => {
+    void hydrateMessages(container, { wid, cid }, missing).then((read) => {
       if (askedRef.current !== signature || read.length === 0) return;
       setFetched((prev) => {
         const byId = new Map(prev.key === fetchedKey ? prev.byId : undefined);
@@ -237,7 +234,51 @@ export function useHydratedMessages(container: string, source: HydrationSource, 
         return { key: fetchedKey, byId };
       });
     });
-  }, [container, source.wid, source.cid, ids, map, source, fetchedKey]);
+  }, [container, wid, cid, ids, map, fetchedKey]);
+
+  const mediaRefresh = useRef<{ controller: AbortController; checked: WeakSet<Message> } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    mediaRefresh.current = { controller, checked: new WeakSet() };
+    return () => controller.abort();
+  }, [fetchedKey]);
+
+  useEffect(() => {
+    const refresh = mediaRefresh.current;
+    if (!refresh || !wid || !cid) return;
+    const pending: Message[] = [];
+    for (const message of map.values()) {
+      if (refresh.checked.has(message) || !messageMediaNeedsRefresh(message)) continue;
+      refresh.checked.add(message);
+      pending.push(message);
+    }
+    if (pending.length === 0) return;
+
+    const { signal } = refresh.controller;
+    void refreshWorkspaceMessageMedia(pending, { wid, cid }, signal).then((changed) => {
+      if (signal.aborted || changed.length === 0) return;
+      for (const renewed of changed) {
+        updateCachedMessage(container, renewed.id, (current) => mergeRefreshedAttachmentUrls(current, renewed));
+      }
+      setFetched((previous) => {
+        if (previous.key !== fetchedKey) return previous;
+        const byId = new Map(previous.byId);
+        let updated = false;
+        for (const renewed of changed) {
+          const message = byId.get(renewed.id);
+          if (!message) continue;
+          const next = mergeRefreshedAttachmentUrls(message, renewed);
+          if (next !== message) {
+            byId.set(renewed.id, next);
+            updated = true;
+          }
+        }
+        return updated ? { key: fetchedKey, byId } : previous;
+      });
+    }, (error) => {
+      if (!signal.aborted) console.warn('[workspace] attachment URL refresh failed', error);
+    });
+  }, [container, wid, cid, fetchedKey, map]);
 
   return map;
 }

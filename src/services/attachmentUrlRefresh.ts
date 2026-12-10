@@ -1,9 +1,9 @@
 import type { Message } from 'discrub-core/types/discord-types';
 
 const CDN_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
-const MEDIA_FIELDS = ['attachments', 'embeds', 'message_snapshots', 'referenced_message'] as const;
+const EMBED_MEDIA = ['image', 'video', 'thumbnail'] as const;
 type MediaMessage = Partial<Pick<Message, 'id' | 'channel_id' | 'attachments' | 'embeds'>> & {
-  message_snapshots?: ReadonlyArray<{ message?: MediaMessage }>;
+  message_snapshots?: Array<{ message?: MediaMessage }>;
   referenced_message?: MediaMessage | null;
 };
 type RefreshOptions = { force?: boolean; before?: () => Promise<void> };
@@ -31,12 +31,15 @@ function attachmentUrl(value: string): URL | null {
   } catch { return null; }
 }
 
+function attachmentExpiry(url: URL): number {
+  const expiry = url.searchParams.get('ex');
+  const time = expiry && /^[0-9a-f]+$/i.test(expiry) ? Number.parseInt(expiry, 16) * 1000 : 0;
+  return Number.isFinite(time) ? time : 0;
+}
+
 export function isExpiredAttachmentUrl(value: string, now = Date.now()): boolean {
   const url = attachmentUrl(value);
-  if (!url) return false;
-  const expiry = url.searchParams.get('ex');
-  if (!expiry || !/^[0-9a-f]+$/i.test(expiry)) return true;
-  return Number.parseInt(expiry, 16) * 1000 <= now + 60_000;
+  return url !== null && attachmentExpiry(url) <= now + 60_000;
 }
 
 const urlsOf = (...values: Array<string | null | undefined>): string[] =>
@@ -50,7 +53,7 @@ function mediaPairs(message: MediaMessage | null | undefined, prefix = '', seen 
     pairs.push({ key: `${prefix}attachment:${item.id || index}`, urls: urlsOf(item.url, item.proxy_url) });
   }
   for (const [index, embed] of (message.embeds || []).entries()) {
-    for (const kind of ['image', 'video', 'thumbnail'] as const) {
+    for (const kind of EMBED_MEDIA) {
       const item = embed[kind];
       if (item) pairs.push({ key: `${prefix}embed:${index}:${kind}`, urls: urlsOf(item.url, item.proxy_url) });
     }
@@ -76,29 +79,81 @@ function identity(value: string): string {
   catch { return value; }
 }
 
-export function messageMediaPatch(message: Message): Partial<Message> {
-  return Object.fromEntries(MEDIA_FIELDS.filter(key => Object.prototype.hasOwnProperty.call(message, key))
-    .map(key => [key, message[key]])) as Partial<Message>;
+function mapChanged<T>(items: T[] | undefined, update: (item: T) => T): T[] | undefined {
+  if (!items) return items;
+  const updated = items.map(update);
+  return updated.some((item, index) => item !== items[index]) ? updated : items;
 }
 
-function mergeMedia<T extends MediaMessage>(original: T, fresh: MediaMessage): T {
-  let result: MediaMessage = original;
-  for (const key of MEDIA_FIELDS) {
-    if (!Object.prototype.hasOwnProperty.call(fresh, key)) continue;
-    let value: unknown = fresh[key];
-    if (key === 'referenced_message' && original.referenced_message && fresh.referenced_message) {
-      value = mergeMedia(original.referenced_message, fresh.referenced_message);
+export function mergeRefreshedAttachmentUrls<T extends MediaMessage>(original: T, fresh: MediaMessage): T {
+  const latest = new Map<string, { value: string; expiry: number }>();
+  const fileKey = (url: URL) => url.hostname + url.pathname;
+  for (const { urls } of mediaPairs(fresh)) {
+    for (const value of urls) {
+      const parsed = attachmentUrl(value);
+      if (!parsed) continue;
+      const key = fileKey(parsed);
+      const expiry = attachmentExpiry(parsed);
+      if (expiry > (latest.get(key)?.expiry ?? 0)) latest.set(key, { value, expiry });
     }
-    if (key === 'message_snapshots' && original.message_snapshots && fresh.message_snapshots) {
-      value = fresh.message_snapshots.map((snapshot, index) => ({ ...snapshot,
-        message: original.message_snapshots?.[index]?.message && snapshot.message
-          ? mergeMedia(original.message_snapshots[index].message!, snapshot.message) : snapshot.message }));
-    }
-    if (JSON.stringify(value) === JSON.stringify(original[key])) continue;
-    if (result === original) result = { ...original };
-    Object.assign(result, { [key]: value });
   }
-  return result as T;
+  if (latest.size === 0) return original;
+
+  const replaceUrl = (value: string | undefined): string | undefined => {
+    const parsed = value ? attachmentUrl(value) : null;
+    if (!parsed) return value;
+    const replacement = latest.get(fileKey(parsed));
+    return replacement && replacement.expiry > attachmentExpiry(parsed) ? replacement.value : value;
+  };
+
+  function updateMedia<TMedia extends { url?: string; proxy_url?: string }>(media: TMedia): TMedia {
+    const url = replaceUrl(media.url);
+    const proxyUrl = replaceUrl(media.proxy_url);
+    if (url === media.url && proxyUrl === media.proxy_url) return media;
+    return {
+      ...media,
+      ...(url !== media.url && { url }),
+      ...(proxyUrl !== media.proxy_url && { proxy_url: proxyUrl }),
+    };
+  }
+
+  const visiting = new Set<MediaMessage>();
+  function updateMessage(message: MediaMessage): MediaMessage {
+    if (visiting.has(message)) return message;
+    visiting.add(message);
+    const attachments = mapChanged(message.attachments, updateMedia);
+    const embeds = mapChanged(message.embeds, (embed) => {
+      let result = embed;
+      for (const key of EMBED_MEDIA) {
+        const media = embed[key];
+        if (!media) continue;
+        const updated = updateMedia(media);
+        if (updated !== media) result = { ...result, [key]: updated };
+      }
+      return result;
+    });
+    const snapshots = mapChanged(message.message_snapshots, (snapshot) => {
+      if (!snapshot.message) return snapshot;
+      const updated = updateMessage(snapshot.message);
+      return updated === snapshot.message ? snapshot : { ...snapshot, message: updated };
+    });
+    const referenced = message.referenced_message && updateMessage(message.referenced_message);
+    visiting.delete(message);
+
+    if (attachments === message.attachments && embeds === message.embeds
+        && snapshots === message.message_snapshots && referenced === message.referenced_message) {
+      return message;
+    }
+    return {
+      ...message,
+      ...(attachments !== message.attachments && { attachments }),
+      ...(embeds !== message.embeds && { embeds }),
+      ...(snapshots !== message.message_snapshots && { message_snapshots: snapshots }),
+      ...(referenced !== message.referenced_message && { referenced_message: referenced }),
+    };
+  }
+
+  return updateMessage(original) as T;
 }
 
 /** Renew signed attachment links through the authenticated message API, never by altering signatures. */
@@ -184,7 +239,7 @@ export class AttachmentUrlRefresher {
   async refreshMessage(message: Message, options: RefreshOptions = {}): Promise<Message> {
     if (!options.force && !messageMediaNeedsRefresh(message, this.now())) return message;
     const fresh = await this.freshMessage(message, options);
-    return fresh ? mergeMedia(message, fresh) : message;
+    return fresh ? mergeRefreshedAttachmentUrls(message, fresh) : message;
   }
 
   async refreshMessages(messages: readonly Message[], options: RefreshOptions = {}): Promise<Message[]> {

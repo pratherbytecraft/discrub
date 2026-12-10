@@ -16,6 +16,7 @@ import {
   writePage,
 } from '@services/workspaceStore';
 import { getCachedMessage } from './messageCache';
+import * as mediaRefresh from '@services/messageMediaRefresh';
 import * as operationLoopUtils from '@/utils/operationLoopUtils';
 import {
   conversationSeedFromState,
@@ -215,6 +216,25 @@ describe('records, patches and deletes', () => {
 });
 
 describe('restoreConversation', () => {
+  it('restores a saved message with expired attachments without waiting for a refresh', async () => {
+    const { api } = apiFor(readyState());
+    const original = msg('1', {
+      attachments: [{
+        id: '2000', filename: 'image.png', size: 5,
+        url: 'https://cdn.discordapp.com/attachments/1000/2000/image.png?ex=1', proxy_url: '',
+      }],
+    });
+    await writePage(LEGACY_DEFAULT_WORKSPACE_ID, CID, [original], seed);
+    const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockResolvedValue([]);
+    try {
+      const restored = await restoreConversation(api, CID);
+      expect(restored?.newest[0].attachments).toEqual(original.attachments);
+      expect(refresh).not.toHaveBeenCalled();
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
   it('answers null for a conversation without rows', async () => {
     const { api } = apiFor(readyState());
     expect(await restoreConversation(api, CID)).toBeNull();

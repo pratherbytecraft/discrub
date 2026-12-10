@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ensureTestDefaultWorkspace } from '@/test/workspaceDefault';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { Message } from 'discrub-core/types/discord-types';
 import { createMockMessage } from '@/test/fixtures';
 import {
@@ -27,6 +27,12 @@ import * as mediaRefresh from '@services/messageMediaRefresh';
 
 const msg = (id: string, content = id): Message => createMockMessage({ id, content }) as Message;
 const noStore = { wid: null, cid: null };
+const expiredUrl = 'https://cdn.discordapp.com/attachments/1000/2000/image.png?ex=1';
+const renewedUrl = 'https://cdn.discordapp.com/attachments/1000/2000/image.png?ex=7fffffff';
+const withAttachment = (message: Message, url = expiredUrl): Message => ({
+  ...message,
+  attachments: [{ id: '2000', filename: 'image.png', size: 5, url, proxy_url: '' }],
+});
 
 describe('messageCache', () => {
   beforeEach(() => { clearMessageCache(); setMessageCacheCapacity(20_000); });
@@ -106,17 +112,17 @@ describe('messageCache', () => {
       expect(getCachedMessage(MAIN_CONTAINER, '3')).toBeDefined();
     });
 
-    it('does not evict visible rows when a large hydration refreshes its media', async () => {
+    it('reads large local batches without refreshing attachments or evicting visible rows', async () => {
       setMessageCacheCapacity(4);
       const visible = msg('visible');
       cacheMessages(MAIN_CONTAINER, [visible]);
-      const rows = ['1', '2', '3', '4'].map(id => msg(id));
+      const rows = ['1', '2', '3', '4'].map(id => withAttachment(msg(id)));
       await writePage(LEGACY_DEFAULT_WORKSPACE_ID, 'c1', rows, { kind: 'channel', guildId: null, name: 'general' });
-      const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockImplementation(async messages =>
-        messages.map(message => ({ ...message, embeds: [] })));
+      const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockResolvedValue([]);
       try {
         const result = await hydrateMessages(MAIN_CONTAINER, { wid: LEGACY_DEFAULT_WORKSPACE_ID, cid: 'c1' }, rows.map(row => row.id));
         expect(result).toHaveLength(4);
+        expect(refresh).not.toHaveBeenCalled();
         expect(getCachedMessage(MAIN_CONTAINER, 'visible')).toBe(visible);
         expect(cachedMessageCount()).toBe(1);
       } finally {
@@ -124,18 +130,45 @@ describe('messageCache', () => {
       }
     });
 
-    it('updates already cached rows during a large media refresh without caching the rest', async () => {
-      setMessageCacheCapacity(4);
-      const rows = ['1', '2', '3', '4'].map(id => msg(id));
-      cacheMessages(MAIN_CONTAINER, [rows[0]]);
-      await writePage(LEGACY_DEFAULT_WORKSPACE_ID, 'c1', rows, { kind: 'channel', guildId: null, name: 'general' });
-      const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockImplementation(async messages =>
-        messages.map(message => ({ ...message, embeds: [] })));
+    it('shows an uncached saved row before its visible attachment refresh completes', async () => {
+      setMessageCacheCapacity(1);
+      const source = { wid: LEGACY_DEFAULT_WORKSPACE_ID, cid: 'c1' };
+      const ids = ['1'];
+      const original = withAttachment(msg('1'));
+      await writePage(source.wid, source.cid, [original], { kind: 'channel', guildId: null, name: 'general' });
+      let resolveRefresh!: (messages: Message[]) => void;
+      const pending = new Promise<Message[]>((resolve) => { resolveRefresh = resolve; });
+      const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockReturnValueOnce(pending).mockResolvedValue([]);
       try {
-        const result = await hydrateMessages(MAIN_CONTAINER, { wid: LEGACY_DEFAULT_WORKSPACE_ID, cid: 'c1' }, rows.map(row => row.id));
-        expect(getCachedMessage(MAIN_CONTAINER, '1')).toBe(result[0]);
-        expect(result[0]).not.toBe(rows[0]);
-        expect(cachedMessageCount()).toBe(1);
+        const { result } = renderHook(() => useHydratedMessages(MAIN_CONTAINER, source, ids));
+        await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+        expect(result.current.get('1')?.attachments[0].url).toBe(expiredUrl);
+        expect(cachedMessageCount()).toBe(0);
+        await act(async () => { resolveRefresh([withAttachment(original, renewedUrl)]); });
+        expect(result.current.get('1')?.attachments[0].url).toBe(renewedUrl);
+        expect(cachedMessageCount()).toBe(0);
+      } finally {
+        refresh.mockRestore();
+      }
+    });
+
+    it('merges the refreshed link into a cached message edited during the request', async () => {
+      const source = { wid: LEGACY_DEFAULT_WORKSPACE_ID, cid: 'c1' };
+      const ids = ['1'];
+      const original = withAttachment(msg('1', 'original text'));
+      cacheMessages(MAIN_CONTAINER, [original]);
+      let resolveRefresh!: (messages: Message[]) => void;
+      const pending = new Promise<Message[]>((resolve) => { resolveRefresh = resolve; });
+      const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockReturnValueOnce(pending).mockResolvedValue([]);
+      try {
+        const { result } = renderHook(() => useHydratedMessages(MAIN_CONTAINER, source, ids));
+        await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+        act(() => {
+          updateCachedMessage(MAIN_CONTAINER, '1', (message) => ({ ...message, content: 'edited text' }));
+        });
+        await act(async () => { resolveRefresh([withAttachment(original, renewedUrl)]); });
+        expect(result.current.get('1')?.content).toBe('edited text');
+        expect(result.current.get('1')?.attachments[0].url).toBe(renewedUrl);
       } finally {
         refresh.mockRestore();
       }

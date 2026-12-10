@@ -1,7 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Message } from 'discrub-core/types/discord-types';
 import { createMockMessage } from '@/test/fixtures';
-import { AttachmentUrlRefresher, isExpiredAttachmentUrl, messageMediaNeedsRefresh, messageMediaPatch } from './attachmentUrlRefresh';
+import { ensureTestDefaultWorkspace } from '@/test/workspaceDefault';
+import { LEGACY_DEFAULT_WORKSPACE_ID } from '@features/workspace/workspaceTypes';
+import { AttachmentUrlRefresher, isExpiredAttachmentUrl, messageMediaNeedsRefresh, mergeRefreshedAttachmentUrls } from './attachmentUrlRefresh';
+import { getAttachmentUrlRefresher, refreshWorkspaceMessageMedia } from './messageMediaRefresh';
+import { deleteWorkspaceDatabase, getMessages, updateRows, writePage } from './workspaceStore';
 
 const NOW = Date.UTC(2026, 10, 29, 8);
 const CHANNEL = '222222222222222222';
@@ -45,8 +49,69 @@ describe('signed attachment URL refresh', () => {
     expect(result.content).toBe('keep this text');
     expect(result.pinned).toBe(true);
     expect(old.attachments[0].url).toBe(oldUrl);
-    expect(Object.keys(messageMediaPatch(result))).not.toContain('content');
     expect(fetchMessage).toHaveBeenCalledWith(CHANNEL, ID);
+  });
+
+  it('preserves saved attachments and nested message content omitted from the refreshed response', async () => {
+    const otherId = '444444444444444444';
+    const savedAttachment = message().attachments[0];
+    const removed = { ...savedAttachment, id: otherId, url: signed(NOW / 1000 - 100, 'old', 'cdn.discordapp.com', otherId), proxy_url: '' };
+    const saved = {
+      ...message(),
+      attachments: [{ ...savedAttachment, description: 'saved description' }, removed],
+      embeds: [{ description: 'saved embed', image: { url: oldProxy } }],
+      message_snapshots: [{ message: { content: 'saved forward', attachments: [savedAttachment] } }],
+      referenced_message: { ...message(), content: 'saved reply' },
+    };
+    const fresh = { ...message(newUrl, newProxy), message_snapshots: [], referenced_message: null };
+    const { refresher } = setup(fresh);
+    const result = await refresher.refreshMessage(saved);
+    expect(result.attachments).toEqual([
+      { ...saved.attachments[0], url: newUrl, proxy_url: newProxy },
+      removed,
+    ]);
+    expect(result.embeds).toEqual([{ description: 'saved embed', image: { url: newProxy } }]);
+    expect(result.message_snapshots?.[0].message?.content).toBe('saved forward');
+    expect(result.message_snapshots?.[0].message?.attachments?.[0].url).toBe(newUrl);
+    expect(result.referenced_message?.content).toBe('saved reply');
+  });
+
+  it('keeps an attachment URL that has already been refreshed with a later expiry', () => {
+    const later = signed(NOW / 1000 + 7200, 'later');
+    const saved = message(later, newProxy);
+    expect(mergeRefreshedAttachmentUrls(saved, message(newUrl, newProxy))).toBe(saved);
+  });
+
+  it('merges refreshed URLs into the latest saved message after a concurrent edit', async () => {
+    await deleteWorkspaceDatabase();
+    await ensureTestDefaultWorkspace();
+    const wid = LEGACY_DEFAULT_WORKSPACE_ID;
+    const original = message();
+    await writePage(wid, CHANNEL, [original], { kind: 'channel', guildId: null, name: 'saved' });
+    let resolveRefresh!: (messages: Message[]) => void;
+    const pending = new Promise<Message[]>((resolve) => { resolveRefresh = resolve; });
+    const refresh = vi.spyOn(getAttachmentUrlRefresher(), 'refreshMessages').mockReturnValue(pending);
+    try {
+      const operation = refreshWorkspaceMessageMedia([original], { wid, cid: CHANNEL }, new AbortController().signal);
+      const otherId = '444444444444444444';
+      const added = {
+        ...original.attachments[0],
+        id: otherId,
+        url: signed(NOW / 1000 + 3600, 'new', 'cdn.discordapp.com', otherId),
+        proxy_url: '',
+      };
+      await updateRows(wid, CHANNEL, [ID], (current) => ({
+        ...current, content: 'edited after refresh started', attachments: [...current.attachments, added],
+      }));
+      resolveRefresh([message(newUrl, newProxy)]);
+      await operation;
+      const [saved] = await getMessages(wid, CHANNEL, [ID]);
+      expect(saved?.content).toBe('edited after refresh started');
+      expect(saved?.attachments).toEqual([{ ...original.attachments[0], url: newUrl, proxy_url: newProxy }, added]);
+    } finally {
+      refresh.mockRestore();
+      await deleteWorkspaceDatabase();
+    }
   });
 
   it('does not fetch metadata for URLs that are still valid', async () => {
