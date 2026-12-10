@@ -23,6 +23,7 @@ import {
 } from './messageCache';
 import { deleteWorkspaceDatabase, writePage } from '@services/workspaceStore';
 import { LEGACY_DEFAULT_WORKSPACE_ID } from '@features/workspace/workspaceTypes';
+import * as mediaRefresh from '@services/messageMediaRefresh';
 
 const msg = (id: string, content = id): Message => createMockMessage({ id, content }) as Message;
 const noStore = { wid: null, cid: null };
@@ -103,6 +104,41 @@ describe('messageCache', () => {
       const out = await hydrateMessages(MAIN_CONTAINER, { wid: LEGACY_DEFAULT_WORKSPACE_ID, cid: 'c1' }, ['1', '2', '3', '9']);
       expect(out.map((m) => m.id)).toEqual(['1', '2', '3']);
       expect(getCachedMessage(MAIN_CONTAINER, '3')).toBeDefined();
+    });
+
+    it('does not evict visible rows when a large hydration refreshes its media', async () => {
+      setMessageCacheCapacity(4);
+      const visible = msg('visible');
+      cacheMessages(MAIN_CONTAINER, [visible]);
+      const rows = ['1', '2', '3', '4'].map(id => msg(id));
+      await writePage(LEGACY_DEFAULT_WORKSPACE_ID, 'c1', rows, { kind: 'channel', guildId: null, name: 'general' });
+      const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockImplementation(async messages =>
+        messages.map(message => ({ ...message, embeds: [] })));
+      try {
+        const result = await hydrateMessages(MAIN_CONTAINER, { wid: LEGACY_DEFAULT_WORKSPACE_ID, cid: 'c1' }, rows.map(row => row.id));
+        expect(result).toHaveLength(4);
+        expect(getCachedMessage(MAIN_CONTAINER, 'visible')).toBe(visible);
+        expect(cachedMessageCount()).toBe(1);
+      } finally {
+        refresh.mockRestore();
+      }
+    });
+
+    it('updates already cached rows during a large media refresh without caching the rest', async () => {
+      setMessageCacheCapacity(4);
+      const rows = ['1', '2', '3', '4'].map(id => msg(id));
+      cacheMessages(MAIN_CONTAINER, [rows[0]]);
+      await writePage(LEGACY_DEFAULT_WORKSPACE_ID, 'c1', rows, { kind: 'channel', guildId: null, name: 'general' });
+      const refresh = vi.spyOn(mediaRefresh, 'refreshWorkspaceMessageMedia').mockImplementation(async messages =>
+        messages.map(message => ({ ...message, embeds: [] })));
+      try {
+        const result = await hydrateMessages(MAIN_CONTAINER, { wid: LEGACY_DEFAULT_WORKSPACE_ID, cid: 'c1' }, rows.map(row => row.id));
+        expect(getCachedMessage(MAIN_CONTAINER, '1')).toBe(result[0]);
+        expect(result[0]).not.toBe(rows[0]);
+        expect(cachedMessageCount()).toBe(1);
+      } finally {
+        refresh.mockRestore();
+      }
     });
 
     it('useHydratedMessages returns cached rows at once and the rest after the read', async () => {

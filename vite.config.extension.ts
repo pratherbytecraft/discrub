@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
 
     resolve: {
       alias: {
+        'discrub-core/html-formatting-utils': resolve(__dirname, 'src/vendor/html-formatting-utils.ts'),
         '@': resolve(__dirname, 'src'),
         '@features': resolve(__dirname, 'src/features'),
         '@components': resolve(__dirname, 'src/components'),

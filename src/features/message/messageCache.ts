@@ -16,6 +16,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Message } from 'discrub-core/types/discord-types';
 import { getMessages } from '@services/workspaceStore';
+import { messageMediaNeedsRefresh } from '@services/attachmentUrlRefresh';
+import { refreshWorkspaceMessageMedia } from '@services/messageMediaRefresh';
 
 export const MAIN_CONTAINER = 'main';
 
@@ -173,7 +175,11 @@ export async function hydrateMessages(container: string, source: HydrationSource
     const message = found.get(id);
     if (message) out.push(message);
   }
-  return out;
+  const refreshed = await refreshWorkspaceMessageMedia(out, source);
+  const changed = refreshed.filter((message, index) => message !== out[index]
+    && (keep || cache.has(keyOf(container, message.id))));
+  if (changed.length > 0) cacheMessages(container, changed);
+  return refreshed;
 }
 
 /** Everything cached for a container, for a scan when the store is not available. */
@@ -213,7 +219,7 @@ export function useHydratedMessages(container: string, source: HydrationSource, 
   const askedRef = useRef<string>('');
   useEffect(() => {
     if (!source.wid || !source.cid) return;
-    const missing = ids.filter((id) => !map.has(id));
+    const missing = ids.filter((id) => !map.has(id) || messageMediaNeedsRefresh(map.get(id)));
     if (missing.length === 0) return;
     const signature = `${container}|${source.cid}|${missing.join(',')}`;
     if (askedRef.current === signature) return;

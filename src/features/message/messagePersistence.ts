@@ -26,6 +26,7 @@ import { waitWhilePaused, checkCancelled } from '@/utils/operationLoopUtils';
 import { getDmName } from '@/utils/dmListUtils';
 import { t } from '@/i18n';
 import type { MessageRow } from './messageRows';
+import { refreshWorkspaceMessageMedia } from '@services/messageMediaRefresh';
 import {
   WorkspaceQuotaError,
   clearConversation,
@@ -390,7 +391,10 @@ export async function restoreConversation(api: PersistApi, cid: string): Promise
       afterId = window[window.length - 1].id;
     }
     if (rows.length === 0) return null;
-    const newest = (await readWindow(wid, cid, { limit: RESTORE_WINDOW, direction: 'desc' })).reverse();
+    const newest = await refreshWorkspaceMessageMedia(
+      (await readWindow(wid, cid, { limit: RESTORE_WINDOW, direction: 'desc' })).reverse(),
+      { wid, cid },
+    );
     const authors = await readAuthors(wid);
     const selectedIds = await restoreSelection(api, wid, cid, conversation);
     return { conversation, cid, wid, rows, authors, newest, selectedIds };

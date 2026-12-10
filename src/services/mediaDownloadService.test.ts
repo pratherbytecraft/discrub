@@ -3,6 +3,7 @@ import { MediaDownloadService } from './mediaDownloadService';
 import { createMockMessage } from '@/test/fixtures';
 import type { Message, Guild } from 'discrub-core/types/discord-types';
 import type { StreamingZipService } from './streamingZipService';
+import { AttachmentUrlRefresher } from './attachmentUrlRefresh';
 
 // Mock dependencies
 vi.mock('@services/discordService', () => ({
@@ -50,6 +51,33 @@ describe('mediaDownloadService', () => {
 
     // Mock progress callback
     mockOnProgress = vi.fn();
+  });
+
+  it.each([true, false])('refreshes attachment metadata in the export pipeline (expired=%s) and preserves the original HTML lookup key', async expired => {
+    const expiry = Math.floor(Date.now() / 1000) + (expired ? -3600 : 3600);
+    const newerExpiry = Math.floor(Date.now() / 1000) + 7200;
+    const url = (host: string, timestamp: number, signature: string) =>
+      `https://${host}/attachments/222/333/image.png?ex=${timestamp.toString(16)}&is=1&hm=${signature}`;
+    const old = url('cdn.discordapp.com', expiry, 'old');
+    const oldProxy = url('media.discordapp.net', expiry, 'old');
+    const fresh = url('cdn.discordapp.com', newerExpiry, 'new');
+    const freshProxy = url('media.discordapp.net', newerExpiry, 'new');
+    const base = createMockMessage();
+    const original = { ...base, id: '111', channel_id: '222', content: 'image',
+      author: { ...base.author, avatar: null },
+      attachments: [{ id: '333', filename: 'image.png', size: 5, url: old, proxy_url: oldProxy }], embeds: [], stickers: [] } as Message;
+    const updated = { ...original, attachments: [{ ...original.attachments[0], url: fresh, proxy_url: freshProxy }] };
+    const fetchMessage = vi.fn().mockResolvedValue({ success: true, data: updated, status: 200 });
+    const blob = new Blob(['image'], { type: 'image/png' });
+    const transport = vi.fn(async (value: string) => value === fresh || value === freshProxy
+      ? { success: true, data: blob, status: 200 } : { success: false, data: null, status: 404 });
+    const exporter = new MediaDownloadService(transport, mockWarn, new AttachmentUrlRefresher({ fetchMessage }));
+    const maps = await exporter.downloadAllMedia([original], null, 'channel', mockZipService, mockOnProgress);
+    expect(fetchMessage).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledWith(freshProxy);
+    expect(maps.mediaMap[old]).toMatch(/^media\/attachments\//);
+    expect(original.attachments[0].url).toBe(old);
+    expect(mockWarn).not.toHaveBeenCalled();
   });
 
   describe('downloadAllMedia', () => {

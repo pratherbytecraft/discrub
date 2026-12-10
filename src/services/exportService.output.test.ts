@@ -2637,7 +2637,11 @@ describe('Phase 8: Search & Date Navigation', () => {
     });
 
     it('only one divider for messages on the same day', () => {
-      const html = generateHTML(EXPORT_MESSAGES);
+      const sameLocalDay = EXPORT_MESSAGES.map((message, index) => ({
+        ...message,
+        timestamp: new Date(2026, 5, 15, 12, index).toISOString(),
+      }));
+      const html = generateHTML(sameLocalDay);
       const matches = html.match(/class="date-divider"/g);
       // All messages are on the same day, so only 1 divider
       expect(matches).toHaveLength(1);
