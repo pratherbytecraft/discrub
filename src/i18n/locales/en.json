@@ -2280,7 +2280,7 @@
       "reactorsMissing_one": "Export: Reactor list missing for {{count}} message (deleted or no longer readable)",
       "reactorsMissing_other": "Export: Reactor lists missing for {{count}} messages (deleted or no longer readable)",
       "reactionSignInExpired": "Sign in expired while fetching reaction data",
-      "downloadedAttachments": "Export: Downloaded {{current}}/{{total}} attachments{{scope}}",
+      "downloadedAttachments": "Export: Processed {{current}}/{{total}} attachments{{scope}}",
       "downloadedAvatarsAll_one": "Downloaded {{count}} avatar",
       "downloadedAvatarsAll_other": "Downloaded {{count}} avatars",
       "downloadedAvatars": "Downloaded {{current}}/{{total}} avatars",

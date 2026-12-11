@@ -12,6 +12,8 @@ import type { StreamingZipService } from './streamingZipService';
 import { forEachMessage, toSource, type MessageSource } from './messageSource';
 import { IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS } from '@/constants/mediaExtensions';
 import { t } from '@/i18n';
+import { AttachmentUrlRefresher } from './attachmentUrlRefresh';
+import { getAttachmentUrlRefresher } from './messageMediaRefresh';
 
 export type ShouldContinueFn = () => Promise<void>;
 
@@ -202,10 +204,12 @@ export class MediaDownloadService {
    * inject a stub so no store is pulled into the test environment.
    */
   private warn: MediaWarnFn;
+  private readonly attachmentRefresher: AttachmentUrlRefresher;
 
-  constructor(transport?: MediaTransport, warn?: MediaWarnFn) {
+  constructor(transport?: MediaTransport, warn?: MediaWarnFn, attachmentRefresher?: AttachmentUrlRefresher) {
     this.transport = transport;
     this.warn = warn ?? dispatchStatusWarning;
+    this.attachmentRefresher = attachmentRefresher ?? getAttachmentUrlRefresher();
   }
 
   private maps: MediaMaps = {
@@ -465,6 +469,7 @@ export class MediaDownloadService {
       type: 'attachment' | 'embed-image' | 'embed-video' | 'embed-thumbnail';
       authorName: string;
       timestamp?: string;
+      sourceMessage: Message;
     }> = [];
 
     const useProxyUrl = !isExtensionMode();
@@ -489,6 +494,7 @@ export class MediaDownloadService {
       source: Pick<Message, 'attachments' | 'embeds'> | Partial<Message> | null | undefined,
       authorName: string,
       index: number,
+      sourceMessage: Message,
       timestamp?: string
     ) => {
       if (!source) return;
@@ -503,6 +509,7 @@ export class MediaDownloadService {
             type: 'attachment',
             authorName,
             timestamp,
+            sourceMessage,
           });
         }
       });
@@ -524,6 +531,7 @@ export class MediaDownloadService {
             type: 'embed-image',
             authorName,
             timestamp,
+            sourceMessage,
           });
         }
         if (wantVideos && embed.video?.url) {
@@ -535,6 +543,7 @@ export class MediaDownloadService {
             type: 'embed-video',
             authorName,
             timestamp,
+            sourceMessage,
           });
         }
         // #219 residue: a gifv embed (Tenor/Giphy) renders as its video —
@@ -551,6 +560,7 @@ export class MediaDownloadService {
             type: 'embed-thumbnail',
             authorName,
             timestamp,
+            sourceMessage,
           });
         }
       });
@@ -558,7 +568,7 @@ export class MediaDownloadService {
 
     await forEachMessage(messages, (msg, index) => {
       const authorName = msg.author?.username || 'unknown';
-      collectMedia(msg, authorName, index, msg.timestamp);
+      collectMedia(msg, authorName, index, msg, msg.timestamp);
 
       // #214: forwarded messages (message_reference.type === 1) carry their
       // real payload — including attachments and embedded media — inside
@@ -567,7 +577,7 @@ export class MediaDownloadService {
       // leaving dead CDN links offline. Only snapshot[0] is collected: both the
       // feed and the HTML emitter render only message_snapshots[0], so deeper
       // snapshots would download orphaned files that are never linked.
-      collectMedia(msg.message_snapshots?.[0]?.message, authorName, index, msg.timestamp);
+      collectMedia(msg.message_snapshots?.[0]?.message, authorName, index, msg, msg.timestamp);
     });
 
     // Report progress even if there are no attachments
@@ -583,7 +593,7 @@ export class MediaDownloadService {
 
     let downloaded = 0;
 
-    for (const { url, downloadUrl, fallbackUrl, messageIndex, filename, type, authorName, timestamp } of attachmentUrls) {
+    for (const { url, downloadUrl, fallbackUrl, messageIndex, filename, type, authorName, timestamp, sourceMessage } of attachmentUrls) {
       if (shouldContinue) await shouldContinue();
       if (!this.maps.mediaMap[url]) {
         // Try the preferred leg first, then the other distinct URL (#234) —
@@ -592,16 +602,11 @@ export class MediaDownloadService {
         // (Tenor mp4s in particular), while the direct URL's CORS
         // characteristics cut the other way. Both legs run through the same
         // transport, so pacing and 429 handling apply to each attempt.
-        const attempts: Array<{ attemptedUrl: string; result: MediaDownloadResult }> = [];
-        let blob: Blob | null = null;
-        for (const attemptUrl of fallbackUrl ? [downloadUrl, fallbackUrl] : [downloadUrl]) {
-          const result = await this.downloadAttempt(attemptUrl, shouldContinue);
-          attempts.push({ attemptedUrl: attemptUrl, result });
-          if (result.success && result.data) {
-            blob = result.data;
-            break;
-          }
-        }
+        const { attempts, data: blob } = await this.attachmentRefresher.download(
+          [downloadUrl, fallbackUrl], sourceMessage,
+          attemptUrl => this.downloadAttempt(attemptUrl, shouldContinue),
+          { before: shouldContinue },
+        );
         if (blob) {
           const ext = this.getFileExtension(blob) || this.getExtensionFromFilename(filename);
           const sanitizedFilename = filenamify(`${messageIndex}_${Date.now()}_${this.mediaFileSeq++}.${ext}`, {
@@ -640,7 +645,7 @@ export class MediaDownloadService {
           // (CORS, network, or a stall abort).
           const detail = attempts
             .map(({ attemptedUrl, result }) =>
-              `${attemptedUrl === url ? 'direct' : 'proxy'} ${result.status ?? 'CORS/network'}`)
+              `${attemptedUrl.startsWith('https://media.discordapp.net/') ? 'proxy' : 'direct'} ${result.status ?? 'CORS/network'}`)
             .join(', ');
           this.warnMediaFailure(`Export: Could not download ${filename} (${detail})`);
           console.warn(
