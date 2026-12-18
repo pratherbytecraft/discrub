@@ -32,6 +32,7 @@ import {
   WarningAmber as WarningIcon,
 } from '@mui/icons-material';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { measureRow } from '@/utils/measureRow';
 import { listHeight, rowShift, scaledScrollOptions } from '@/utils/scaledScroll';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import {
@@ -461,6 +462,7 @@ const PackageMessageTable = ({ channel }: PackageMessageTableProps) => {
     count: filteredSorted.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 72,
+    measureElement: measureRow,
     overscan: 12,
     ...scaledScrollOptions,
   });

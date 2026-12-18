@@ -1,6 +1,6 @@
 import { memo, useRef, useState, useMemo, useCallback, useEffect } from 'react';
 import { Box, Button, Paper, Skeleton, alpha, keyframes } from '@mui/material';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import type { Message, User, Attachment } from 'discrub-core/types/discord-types';
 import type { HtmlFormattingContext } from 'discrub-core/types/html-formatting-types';
 import { SortDirection } from 'discrub-core/common-enum';
@@ -46,6 +46,7 @@ import { getCachedMessage, useHydratedMessages } from '@features/message/message
 import { createChunkSizeEstimator } from '@/utils/chunkSizeEstimator';
 import { useFastScroll } from '@/hooks/useFastScroll';
 import MessageChunkSkeleton from './MessageChunkSkeleton';
+import { measureRow } from '@/utils/measureRow';
 import { listHeight, rowShift, scaledScrollOptions } from '@/utils/scaledScroll';
 import MessageChunk from './MessageChunk';
 import MessageFeedToolbar from './MessageFeedToolbar';
@@ -245,10 +246,10 @@ const MessageFeed = ({
   // The ResizeObserver entry carries the box size, so attaching a row costs
   // no synchronous layout read (2.2.5 scroll skeletons); the fallback is the
   // library's own.
-  const measureElement = useCallback((el: Element, entry: ResizeObserverEntry | undefined) => {
+  // While Discrub is minimized a row keeps the height it had, see measureRow.
+  const measureElement = useCallback((el: Element, entry: ResizeObserverEntry | undefined, instance: Virtualizer<HTMLDivElement, Element>) => {
     perfCount('measureChunk');
-    const box = entry?.borderBoxSize?.[0];
-    const height = box ? Math.round(box.blockSize) : (el as HTMLElement).offsetHeight;
+    const height = measureRow(el, entry, instance);
     const idxAttr = el.getAttribute('data-index');
     const idx = idxAttr != null ? Number(idxAttr) : NaN;
     const key = Number.isNaN(idx) ? undefined : chunksRef.current[idx]?.key;
