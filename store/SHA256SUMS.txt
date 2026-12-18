@@ -1,5 +1,5 @@
-# Discrub v2.2.12 SHA-256 checksums of the store upload artifacts
+# Discrub v2.2.13 SHA-256 checksums of the store upload artifacts
 # Verify: shasum -a 256 <file>  (Windows: certutil -hashfile <file> SHA256)
-cba8753385a914bae36fb4179df25dfab233583f733f3d1e71165e8d79ea2a04  chrome/discrub-chrome.zip
-33bd1cc3efa7ff176bca88da051aa3134e44613a9bbcfcb18297b661286a3eba  firefox/discrub-firefox.zip
-b5ff09acd560687357fc27d18f3ba9fb8f7be284415fae6818bb5f7b6975d9fe  firefox/discrub-firefox-source.zip
+f7f110ead3ea369c7d1d48cdaaa518440b50817fdcb8a2cc1b8d96ed5430c5d2  chrome/discrub-chrome.zip
+cf8721ad1feeac79d9fca6bc9b7990d9edc5d040783e4d8849e09cb98b10d878  firefox/discrub-firefox.zip
+3b567ffb3c206237618be7d9c1905d463a023a044a3b4bd4d9318132ac29324d  firefox/discrub-firefox-source.zip
