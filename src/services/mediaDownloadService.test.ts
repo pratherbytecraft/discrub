@@ -1569,6 +1569,47 @@ describe('mediaDownloadService', () => {
     });
   });
 
+  describe('exported file names (2.2.13)', () => {
+    const run = async (message: object, artistMode = false) => {
+      mockDiscordService.downloadFile.mockResolvedValue({ success: true, data: new Blob(['data'], { type: 'image/png' }) });
+      await service.downloadMediaOnly(
+        [createMockMessage(), { ...createMockMessage(), ...message } as Message],
+        'dm', mockZipService, mockOnProgress, undefined, artistMode,
+      );
+      return service.getMaps().mediaMap;
+    };
+    const file = (id: number, filename: string) => ({ id: `${id}`, url: `https://a.com/${id}`, filename });
+
+    it('keeps the name the file had on Discord, after the message index', async () => {
+      const map = await run({ attachments: [file(1, 'vacation.png')] });
+      expect(map['https://a.com/1']).toBe('media/attachments/1_vacation.png');
+      expect(mockZipService.addFile).toHaveBeenCalledWith(expect.any(Blob), 'dm/media/attachments/1_vacation.png', expect.any(Date));
+    });
+
+    it('numbers files that share a name in one message', async () => {
+      const map = await run({ attachments: [file(1, 'image.png'), file(2, 'image.png'), file(3, 'Image.png')] });
+      expect(Object.values(map)).toEqual([
+        'media/attachments/1_image.png', 'media/attachments/1_image-2.png', 'media/attachments/1_Image-3.png',
+      ]);
+    });
+
+    it('names embed files after the embed title, artist folders included', async () => {
+      const map = await run({
+        attachments: [],
+        author: { id: 'u1', username: 'alice', discriminator: '0', avatar: null, global_name: null },
+        embeds: [
+          { title: 'Cats & dogs', image: { url: 'https://a.com/i' }, thumbnail: { url: 'https://a.com/t' } },
+          { image: { url: 'https://a.com/n' } },
+        ],
+      }, true);
+      expect(map).toEqual({
+        'https://a.com/i': 'media/alice/1_Cats_dogs.png',
+        'https://a.com/t': 'media/alice/1_Cats_dogs-2.png',
+        'https://a.com/n': 'media/alice/1_embed_image.png',
+      });
+    });
+  });
+
   describe('getFileExtension', () => {
     it('should detect PNG', () => {
       const blob = new Blob(['data'], { type: 'image/png' });

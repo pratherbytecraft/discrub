@@ -62,6 +62,20 @@ describe('streamingZipService round-trip (#207 Arm A)', () => {
     expect(files['a.bin'].every((b) => b === 1)).toBe(true);
   });
 
+  it('marks names as UTF-8, so a file named in any language unzips under its own name (2.2.13)', async () => {
+    const name = 'dm/media/attachments/12_夏休み_café.jpg';
+    const svc = new StreamingZipService('export');
+    await svc.addFile(blobOf(5, 1), name);
+    await svc.finalize();
+
+    expect(Object.keys(unzipPart('export.zip'))).toEqual([name]);
+    // Bit 11 of the flags, in the local header and in the directory entry.
+    const bytes = parts.get('export.zip')!;
+    const directory = bytes.findIndex((_, i) => bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 1 && bytes[i + 3] === 2);
+    expect(bytes[7] & 0x08).toBe(0x08);
+    expect(bytes[directory + 9] & 0x08).toBe(0x08);
+  });
+
   it('splits across parts that each unzip cleanly, with the entry union preserved', async () => {
     const svc = new StreamingZipService('export', { maxPartBytes: 1000 });
     await svc.addFile(blobOf(600, 1), 'a.bin'); // part 1

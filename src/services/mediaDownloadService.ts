@@ -12,6 +12,7 @@ import type { StreamingZipService } from './streamingZipService';
 import { forEachMessage, toSource, type MessageSource } from './messageSource';
 import { IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS } from '@/constants/mediaExtensions';
 import { t } from '@/i18n';
+import { claimPath, mediaFileName } from '@/utils/mediaFileName';
 import { ATTACHMENT_REFRESH_LIMIT } from 'discrub-core/discord-service';
 import { refreshFileLinks, resolveFileLink } from './fileLinkService';
 import { isDiscordFileLink, needsFreshFileLink } from '@/utils/discordFileLinks';
@@ -230,12 +231,11 @@ export class MediaDownloadService {
   };
 
   /**
-   * Per-instance sequence appended to attachment/embed filenames. Two
-   * attachments on the same message download within the same millisecond,
-   * so `${messageIndex}_${Date.now()}` alone can collide — which used to
-   * kill the whole export at the zip writer (#224).
+   * Media paths used so far. Two files in one message often share a name
+   * (`image.png`), so they are numbered here and the zip's own rename, which
+   * warns, stays for real surprises (#224).
    */
-  private mediaFileSeq = 0;
+  private readonly mediaPaths = new Set<string>();
 
   /**
    * Count of failed media items this instance has warned about; used by
@@ -476,6 +476,7 @@ export class MediaDownloadService {
       fallbackUrl?: string;
       messageIndex: number;
       filename: string;
+      title?: string;
       type: 'attachment' | 'embed-image' | 'embed-video' | 'embed-thumbnail';
       authorName: string;
       timestamp?: string;
@@ -535,6 +536,7 @@ export class MediaDownloadService {
             ...resolveLegs(embed.image.url, embed.image.proxy_url),
             messageIndex: index,
             filename: 'embed_image',
+            title: embed.title,
             type: 'embed-image',
             authorName,
             timestamp,
@@ -546,6 +548,7 @@ export class MediaDownloadService {
             ...resolveLegs(embed.video.url, embed.video.proxy_url),
             messageIndex: index,
             filename: 'embed_video',
+            title: embed.title,
             type: 'embed-video',
             authorName,
             timestamp,
@@ -562,6 +565,7 @@ export class MediaDownloadService {
             ...resolveLegs(embed.thumbnail.url, embed.thumbnail.proxy_url),
             messageIndex: index,
             filename: 'embed_thumbnail',
+            title: embed.title,
             type: 'embed-thumbnail',
             authorName,
             timestamp,
@@ -620,7 +624,7 @@ export class MediaDownloadService {
     };
 
     for (const [position, item] of attachmentUrls.entries()) {
-      const { url, downloadUrl, fallbackUrl, messageIndex, filename, type, authorName, timestamp } = item;
+      const { url, downloadUrl, fallbackUrl, messageIndex, filename, title, type, authorName, timestamp } = item;
       if (shouldContinue) await shouldContinue();
       if (!this.maps.mediaMap[url]) {
         // Try the preferred leg first, then the other distinct URL (#234) —
@@ -655,21 +659,13 @@ export class MediaDownloadService {
         }
         if (blob) {
           const ext = this.getFileExtension(blob) || this.getExtensionFromFilename(filename);
-          const sanitizedFilename = filenamify(`${messageIndex}_${Date.now()}_${this.mediaFileSeq++}.${ext}`, {
-            replacement: '_',
-          });
-
-          let filePath: string;
-          let relativePath: string;
-          if (artistMode) {
-            const safeAuthor = filenamify(authorName, { replacement: '_' });
-            filePath = `${entityName}/media/${safeAuthor}/${sanitizedFilename}`;
-            relativePath = `media/${safeAuthor}/${sanitizedFilename}`;
-          } else {
-            const typeFolder = type === 'attachment' ? 'attachments' : type + 's';
-            filePath = `${entityName}/media/${typeFolder}/${sanitizedFilename}`;
-            relativePath = `media/${typeFolder}/${sanitizedFilename}`;
-          }
+          const typeFolder = type === 'attachment' ? 'attachments' : type + 's';
+          const folder = artistMode ? filenamify(authorName, { replacement: '_' }) : typeFolder;
+          const relativePath = claimPath(
+            `media/${folder}/${mediaFileName({ messageIndex, filename, title, extension: ext })}`,
+            this.mediaPaths,
+          );
+          const filePath = `${entityName}/${relativePath}`;
 
           // #235: message-derived media carries the source message's
           // timestamp as its zip modified date (1.x parity).
