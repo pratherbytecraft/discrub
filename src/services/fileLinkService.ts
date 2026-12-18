@@ -6,14 +6,18 @@
  * links live here for the session; stored messages keep the links they came
  * with, which are also the keys an export finds its files by.
  */
-import { ATTACHMENT_REFRESH_LIMIT } from 'discrub-core/discord-service';
+import { ATTACHMENT_REFRESH_LIMIT, DiscordService } from 'discrub-core/discord-service';
 import { getDiscordService } from '@services/discordService';
 import { isExpiredFileLink } from '@/utils/discordFileLinks';
+import { isBrowserOnline } from '@/utils/operationLoopUtils';
 
 /** Links kept at once. The oldest go first. */
 const MAX_KEPT = 4000;
 /** A link Discord would not refresh is not asked about again for this long. */
 const REFUSED_FOR_MS = 10 * 60_000;
+/** The waits Discrub asks people for after the same two answers (rateLimit.message, requestsRefused.message). */
+const RATE_LIMIT_REST_MS = 10 * 60_000;
+const NO_ANSWER_REST_MS = 60 * 60_000;
 /** Rows that mount together are asked about together. */
 const COLLECT_MS = 150;
 
@@ -25,6 +29,18 @@ const listeners = new Set<() => void>();
 const waiting = new Map<string, number>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let sending = false;
+/** No calls for links on screen before this time, after Discord turned one down. */
+let restUntil = 0;
+/** The sign in Discord refused. A new one starts over. */
+let refusedToken: string | null = null;
+let screenService: DiscordService | null = null;
+
+/**
+ * Links on screen go through a service of their own. The shared one stops the
+ * running job when Discord refuses a call, and a picture scrolled past must
+ * not end a Purge. The call gate and the 429 cooldown cover every service.
+ */
+const getScreenService = () => (screenService ??= new DiscordService(undefined, { autoDelay: false }));
 
 const keep = (original: string, fresh: string | null) => {
   kept.delete(original);
@@ -33,7 +49,8 @@ const keep = (original: string, fresh: string | null) => {
 };
 
 // Lazy for the same reason as discordService: store, slices, services, store.
-const readToken = async (): Promise<string | null> => (await import('@/app/store')).store.getState().auth.token;
+const readState = async () => (await import('@/app/store')).store.getState();
+const readToken = async (): Promise<string | null> => (await readState()).auth.token;
 
 /** The fresh copy of a link when there is a working one, else the link itself. */
 export const resolveFileLink = (url: string): string => {
@@ -41,28 +58,54 @@ export const resolveFileLink = (url: string): string => {
   return fresh && !isExpiredFileLink(fresh) ? fresh : url;
 };
 
-/** Ask Discord to sign these links again. Never throws; a link it leaves out keeps its old address. */
+type RefreshAnswer = Awaited<ReturnType<DiscordService['refreshAttachmentUrls']>>;
+
+/** One call. Never throws; a link Discord leaves out keeps its old address. */
+const refreshBatch = async (service: DiscordService, token: string | null, batch: string[]): Promise<RefreshAnswer | null> => {
+  const fresh = new Map<string, string>();
+  let answer: RefreshAnswer | null = null;
+  try {
+    if (token) {
+      answer = await service.refreshAttachmentUrls(token, batch);
+      if (answer.success) {
+        answer.data?.refreshed_urls?.forEach(({ original, refreshed }) => {
+          if (refreshed) fresh.set(original, refreshed);
+        });
+      }
+    }
+  } catch (error) {
+    console.warn('[fileLinkService] Could not refresh file links', error);
+  }
+  batch.forEach((url) => keep(url, fresh.get(url) ?? null));
+  return answer;
+};
+
+const tellListeners = () => listeners.forEach((listener) => listener());
+
+/** Ask Discord to sign these links again, for an export. Never throws. */
 export const refreshFileLinks = async (urls: string[]): Promise<void> => {
   const unique = [...new Set(urls)];
   for (let i = 0; i < unique.length; i += ATTACHMENT_REFRESH_LIMIT) {
-    const batch = unique.slice(i, i + ATTACHMENT_REFRESH_LIMIT);
-    const fresh = new Map<string, string>();
-    try {
-      const token = await readToken();
-      if (token) {
-        const { success, data } = await getDiscordService().refreshAttachmentUrls(token, batch);
-        if (success) {
-          data?.refreshed_urls?.forEach(({ original, refreshed }) => {
-            if (refreshed) fresh.set(original, refreshed);
-          });
-        }
-      }
-    } catch (error) {
-      console.warn('[fileLinkService] Could not refresh file links', error);
-    }
-    batch.forEach((url) => keep(url, fresh.get(url) ?? null));
+    await refreshBatch(getDiscordService(), await readToken(), unique.slice(i, i + ATTACHMENT_REFRESH_LIMIT));
   }
-  listeners.forEach((listener) => listener());
+  tellListeners();
+};
+
+/** The same for links on screen, which leave Discord alone for a while after it turns a call down. */
+const refreshScreenLinks = async (batch: string[]): Promise<void> => {
+  const token = await readToken();
+  if (Date.now() < restUntil || (token !== null && token === refusedToken)) {
+    batch.forEach((url) => keep(url, null));
+  } else {
+    const answer = await refreshBatch(getScreenService(), token, batch);
+    if (answer && !answer.success) {
+      if (answer.status === 401 || answer.status === 403) refusedToken = token;
+      else if (answer.status === 429) restUntil = Date.now() + Math.max(RATE_LIMIT_REST_MS, (answer.retryAfter ?? 0) * 1000);
+      // A cancel ends the retries early, so that one failure says nothing about Discord.
+      else if (answer.status === undefined && isBrowserOnline() && !(await readState()).app.discrubCancelled) restUntil = Date.now() + NO_ANSWER_REST_MS;
+    }
+  }
+  tellListeners();
 };
 
 /**
@@ -85,7 +128,8 @@ const send = async () => {
     while (waiting.size > 0) {
       const batch = [...waiting.keys()].slice(0, ATTACHMENT_REFRESH_LIMIT);
       batch.forEach((url) => waiting.delete(url));
-      await refreshFileLinks(batch.filter((url) => fileLinkToShow(url) === undefined));
+      const due = batch.filter((url) => fileLinkToShow(url) === undefined);
+      if (due.length > 0) await refreshScreenLinks(due);
     }
   } finally {
     sending = false;
@@ -124,4 +168,7 @@ export const resetFileLinks = () => {
   if (timer) clearTimeout(timer);
   timer = null;
   sending = false;
+  restUntil = 0;
+  refusedToken = null;
+  screenService = null;
 };

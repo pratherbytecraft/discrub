@@ -3,6 +3,10 @@ import { act, render } from '@testing-library/react';
 
 const refreshAttachmentUrls = vi.fn();
 let token: string | null = 'token';
+vi.mock('discrub-core/discord-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('discrub-core/discord-service')>()),
+  DiscordService: class { refreshAttachmentUrls = refreshAttachmentUrls; },
+}));
 vi.mock('@services/discordService', () => ({ getDiscordService: () => ({ refreshAttachmentUrls }) }));
 vi.mock('@/app/store', () => ({ store: { getState: () => ({ auth: { token } }) } }));
 
