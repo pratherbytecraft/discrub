@@ -56,6 +56,14 @@ describe('link calls Discord turns down', () => {
     expect(calls).toBe(2);
   });
 
+  it('a short rate limit on screen is not tried again, so a running job waits once', async () => {
+    answer = () => new Response(JSON.stringify({ retry_after: 0.5 }), { status: 429 });
+    requestFileLinks([old(0)]);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(calls).toBe(1);
+    expect(fileLinkToShow(old(0))).toBe(old(0));
+  });
+
   it('rests longer when Discord asks for longer', async () => {
     answer = () => new Response(JSON.stringify({ retry_after: 1800 }), { status: 429 });
     await scroll(0, 1);

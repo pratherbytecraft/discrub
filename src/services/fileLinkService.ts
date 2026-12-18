@@ -38,9 +38,12 @@ let screenService: DiscordService | null = null;
 /**
  * Links on screen go through a service of their own. The shared one stops the
  * running job when Discord refuses a call, and a picture scrolled past must
- * not end a Purge. The call gate and the 429 cooldown cover every service.
+ * not end a Purge. The call gate and the 429 cooldown cover every service,
+ * so a call Discord rate limits is not tried again: each try would make the
+ * running job wait once more.
  */
-const getScreenService = () => (screenService ??= new DiscordService(undefined, { autoDelay: false }));
+const getScreenService = () =>
+  (screenService ??= new DiscordService(undefined, { autoDelay: false, rateLimit: { maxConsecutive: 1 } }));
 
 const keep = (original: string, fresh: string | null) => {
   kept.delete(original);
