@@ -15,6 +15,8 @@ import type { Message } from 'discrub-core/types/discord-types';
 import type { HtmlFormattingContext } from 'discrub-core/types/html-formatting-types';
 import { formatEmbedContent, formatEmbedTitle } from '@/utils/messageLightFormatting';
 import DialogCloseIcon from '@components/ui/DialogCloseIcon';
+import { useFileLinks } from '@/hooks/useFileLinks';
+import { embedFileLinks } from '@/utils/discordFileLinks';
 import { useTranslation } from 'react-i18next';
 
 interface EmbedModalProps {
@@ -31,6 +33,7 @@ const EmbedModal = ({ open, onClose, message, formattingContext }: EmbedModalPro
   const { t } = useTranslation();
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
+  const linkFor = useFileLinks(open ? (message?.embeds ?? []).flatMap(embedFileLinks) : []);
 
   if (!message || !message.embeds || message.embeds.length === 0) {
     return null;
@@ -176,7 +179,7 @@ const EmbedModal = ({ open, onClose, message, formattingContext }: EmbedModalPro
                   {embed.thumbnail?.url && embed.image?.url && (
                     <Box
                       component="img"
-                      src={embed.thumbnail.proxy_url || embed.thumbnail.url}
+                      src={linkFor(embed.thumbnail.proxy_url || embed.thumbnail.url)}
                       alt="Embed thumbnail"
                       sx={{
                         width: 80,
@@ -192,7 +195,7 @@ const EmbedModal = ({ open, onClose, message, formattingContext }: EmbedModalPro
                   <Box sx={{ mt: 1.5 }}>
                     <Box
                       component="img"
-                      src={embed.image.proxy_url || embed.image.url}
+                      src={linkFor(embed.image.proxy_url || embed.image.url)}
                       alt="Embed image"
                       sx={{
                         maxWidth: '100%',
@@ -207,7 +210,7 @@ const EmbedModal = ({ open, onClose, message, formattingContext }: EmbedModalPro
                   <Box sx={{ mt: 1.5 }}>
                     <Box
                       component="img"
-                      src={embed.thumbnail.proxy_url || embed.thumbnail.url}
+                      src={linkFor(embed.thumbnail.proxy_url || embed.thumbnail.url)}
                       alt="Embed thumbnail"
                       sx={{
                         maxWidth: '100%',
@@ -224,7 +227,7 @@ const EmbedModal = ({ open, onClose, message, formattingContext }: EmbedModalPro
                       <Box
                         component="video"
                         controls
-                        src={embed.video.proxy_url || embed.video.url}
+                        src={linkFor(embed.video.proxy_url || embed.video.url)}
                         sx={{
                           maxWidth: '100%',
                           maxHeight: 400,

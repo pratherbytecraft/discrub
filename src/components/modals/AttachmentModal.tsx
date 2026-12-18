@@ -28,6 +28,8 @@ import {
   DeleteSweep as DeleteAllIcon,
 } from '@mui/icons-material';
 import type { Message, Attachment } from 'discrub-core/types/discord-types';
+import { useFileLinks } from '@/hooks/useFileLinks';
+import { withQuery } from '@/utils/discordFileLinks';
 import DialogCloseIcon from '@components/ui/DialogCloseIcon';
 import { useTranslation } from 'react-i18next';
 
@@ -118,6 +120,7 @@ const AttachmentModal = ({
   const { t } = useTranslation();
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Set<string>>(new Set());
+  const linkFor = useFileLinks(open ? (message?.attachments ?? []).flatMap((a) => [a.url, a.proxy_url]) : []);
 
   // Auto-close when attachments become empty
   useEffect(() => {
@@ -188,9 +191,8 @@ const AttachmentModal = ({
         <Box sx={{ display: 'flex', flexDirection: 'column' }}>
           {message.attachments.map((attachment, index) => {
             const showThumbnail = isImage(attachment.content_type, attachment.filename) && !failedThumbnails.has(attachment.id);
-            const thumbnailUrl = showThumbnail
-              ? `${attachment.proxy_url}?width=80&height=80`
-              : undefined;
+            const thumbnailLink = showThumbnail ? linkFor(attachment.proxy_url) : undefined;
+            const thumbnailUrl = thumbnailLink ? withQuery(thumbnailLink, 'width=80&height=80') : undefined;
 
             return (
               <Box key={attachment.id}>
@@ -219,7 +221,7 @@ const AttachmentModal = ({
                   {/* File info */}
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Link
-                      href={attachment.url}
+                      href={linkFor(attachment.url) ?? attachment.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       sx={{

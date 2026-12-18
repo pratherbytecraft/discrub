@@ -25,6 +25,8 @@ import { EmbedType } from 'discrub-core/discord-enum';
 import { isBareMediaEmbed } from 'discrub-core/html-formatting-utils';
 import { formatEmbedContent, formatEmbedTitle } from '@/utils/messageLightFormatting';
 import { reserveMediaBox } from '@/utils/reserveMediaBox';
+import { useFileLinks } from '@/hooks/useFileLinks';
+import { embedFileLinks } from '@/utils/discordFileLinks';
 
 const isImageAttachment = (a: Attachment): boolean => {
   const ct = (a.content_type || '').toLowerCase();
@@ -51,6 +53,9 @@ const isAudioAttachment = (a: Attachment): boolean => {
   );
 };
 
+const isPlayedInline = (a: Attachment): boolean =>
+  isImageAttachment(a) || isVideoAttachment(a) || isAudioAttachment(a);
+
 const formatFileSize = (bytes: number | undefined): string => {
   if (!bytes) return '';
   if (bytes < 1024) return `${bytes} B`;
@@ -69,6 +74,10 @@ export const InlineAttachments = memo(function InlineAttachments({
   attachments,
   onOpenGallery,
 }: InlineAttachmentsProps) {
+  // An old saved message holds expired links, so each one is looked up.
+  const linkFor = useFileLinks(
+    Array.isArray(attachments) ? attachments.map((a) => (isPlayedInline(a) ? a.proxy_url || a.url : a.url)) : [],
+  );
   // Row 124: a stored row can hold something other than a list here.
   if (!Array.isArray(attachments) || attachments.length === 0) return null;
 
@@ -99,7 +108,7 @@ export const InlineAttachments = memo(function InlineAttachments({
             >
               <Box
                 component="img"
-                src={a.proxy_url || a.url}
+                src={linkFor(a.proxy_url || a.url)}
                 alt={a.filename}
                 sx={{
                   ...reserveMediaBox(a, 300, 400),
@@ -118,7 +127,7 @@ export const InlineAttachments = memo(function InlineAttachments({
               key={a.id}
               component="video"
               controls
-              src={a.proxy_url || a.url}
+              src={linkFor(a.proxy_url || a.url)}
               sx={{
                 ...reserveMediaBox(a, 300, 400),
                 borderRadius: 1,
@@ -140,7 +149,7 @@ export const InlineAttachments = memo(function InlineAttachments({
               }}
             >
               <AudioIcon fontSize="small" color="action" />
-              <Box component="audio" controls src={a.proxy_url || a.url} sx={{ flex: 1 }} />
+              <Box component="audio" controls src={linkFor(a.proxy_url || a.url)} sx={{ flex: 1 }} />
             </Box>
           );
         }
@@ -162,13 +171,13 @@ export const InlineAttachments = memo(function InlineAttachments({
               </Box>
             }
             component="a"
-            href={a.url}
+            href={linkFor(a.url) ?? a.url}
             target="_blank"
             rel="noopener noreferrer"
             clickable
             deleteIcon={<DownloadIcon />}
             onDelete={() => {
-              window.open(a.url, '_blank', 'noopener,noreferrer');
+              window.open(linkFor(a.url) ?? a.url, '_blank', 'noopener,noreferrer');
             }}
             sx={{
               maxWidth: 'max-content',
@@ -201,6 +210,7 @@ export { isBareMediaEmbed };
  */
 const BareMediaEmbed = ({ embed }: { embed: Embed }) => {
   const video = embed.video;
+  const linkFor = useFileLinks(embedFileLinks(embed));
   if (
     embed.type === EmbedType.GIFV &&
     video?.url &&
@@ -213,8 +223,8 @@ const BareMediaEmbed = ({ embed }: { embed: Embed }) => {
         loop
         muted
         playsInline
-        poster={embed.thumbnail?.proxy_url || embed.thumbnail?.url}
-        src={video.proxy_url || video.url}
+        poster={linkFor(embed.thumbnail?.proxy_url || embed.thumbnail?.url)}
+        src={linkFor(video.proxy_url || video.url)}
         sx={{
           ...reserveMediaBox(video, 300, 400),
           borderRadius: 0.5,
@@ -228,7 +238,7 @@ const BareMediaEmbed = ({ embed }: { embed: Embed }) => {
   const img = (
     <Box
       component="img"
-      src={thumb.proxy_url || thumb.url}
+      src={linkFor(thumb.proxy_url || thumb.url)}
       alt=""
       sx={{
         ...reserveMediaBox(thumb, 300, 400),
@@ -257,6 +267,7 @@ export const InlineEmbeds = memo(function InlineEmbeds({
 }: InlineEmbedsProps) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
+  const linkFor = useFileLinks((embeds ?? []).flatMap(embedFileLinks));
 
   if (!embeds?.length) return null;
 
@@ -389,7 +400,7 @@ export const InlineEmbeds = memo(function InlineEmbeds({
               {embed.thumbnail?.url && (
                 <Box
                   component="img"
-                  src={embed.thumbnail.proxy_url || embed.thumbnail.url}
+                  src={linkFor(embed.thumbnail.proxy_url || embed.thumbnail.url)}
                   alt=""
                   sx={{
                     width: 64,
@@ -404,7 +415,7 @@ export const InlineEmbeds = memo(function InlineEmbeds({
             {embed.image?.url && (
               <Box
                 component="img"
-                src={embed.image.proxy_url || embed.image.url}
+                src={linkFor(embed.image.proxy_url || embed.image.url)}
                 alt=""
                 sx={{
                   ...reserveMediaBox(embed.image, 300),
@@ -419,7 +430,7 @@ export const InlineEmbeds = memo(function InlineEmbeds({
                 <Box
                   component="video"
                   controls
-                  src={embed.video.proxy_url || embed.video.url}
+                  src={linkFor(embed.video.proxy_url || embed.video.url)}
                   sx={{
                     ...reserveMediaBox(embed.video, 300),
                     borderRadius: 0.5,

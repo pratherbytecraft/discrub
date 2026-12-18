@@ -12,6 +12,9 @@ import type { StreamingZipService } from './streamingZipService';
 import { forEachMessage, toSource, type MessageSource } from './messageSource';
 import { IMAGE_EXTS, VIDEO_EXTS, AUDIO_EXTS } from '@/constants/mediaExtensions';
 import { t } from '@/i18n';
+import { ATTACHMENT_REFRESH_LIMIT } from 'discrub-core/discord-service';
+import { refreshFileLinks, resolveFileLink } from './fileLinkService';
+import { isDiscordFileLink, needsFreshFileLink } from '@/utils/discordFileLinks';
 
 export type ShouldContinueFn = () => Promise<void>;
 
@@ -19,6 +22,11 @@ export type ShouldContinueFn = () => Promise<void>;
 export type MediaDownloadResult = { success: boolean; data: Blob | null; status?: number };
 export type MediaTransport = (url: string, signal?: AbortSignal) => Promise<MediaDownloadResult>;
 export type MediaWarnFn = (message: string) => void;
+/** Link seam (2.2.13): production asks Discord, unit tests inject a stub. */
+export interface FileLinkSource {
+  refresh: (urls: string[]) => Promise<void>;
+  resolve: (url: string) => string;
+}
 
 /**
  * #234 default WARN sink: the status log. Lazy store import mirrors
@@ -56,6 +64,9 @@ const MAX_FILE_DOWNLOAD_MS = 30 * 60_000;
  * carries the total once the cap is passed.
  */
 const MEDIA_FAILURE_WARN_CAP = 10;
+
+/** A file link is refreshed when it has less than this left, so it cannot expire between the check and the download. */
+const LINK_MARGIN_MS = 5 * 60_000;
 
 /**
  * #232 default media transport: streaming fetch with a stall-based abort.
@@ -203,8 +214,11 @@ export class MediaDownloadService {
    */
   private warn: MediaWarnFn;
 
-  constructor(transport?: MediaTransport, warn?: MediaWarnFn) {
+  private links: FileLinkSource;
+
+  constructor(transport?: MediaTransport, warn?: MediaWarnFn, links?: FileLinkSource) {
     this.transport = transport;
+    this.links = links ?? { refresh: refreshFileLinks, resolve: resolveFileLink };
     this.warn = warn ?? dispatchStatusWarning;
   }
 
@@ -583,7 +597,30 @@ export class MediaDownloadService {
 
     let downloaded = 0;
 
-    for (const { url, downloadUrl, fallbackUrl, messageIndex, filename, type, authorName, timestamp } of attachmentUrls) {
+    // 2.2.13: Discord file links expire, in a saved conversation, in a data
+    // package, or while a long export is still running. The ones that are
+    // due are refreshed a batch at a time, just before their files download.
+    // `refused` holds links Discord gave nothing for, so none is asked twice.
+    const refused = new Set<string>();
+    const isDue = (link: string) =>
+      !refused.has(link) && needsFreshFileLink(this.links.resolve(link), LINK_MARGIN_MS);
+    const refresh = async (batch: string[]) => {
+      await this.links.refresh(batch);
+      batch.forEach((link) => {
+        if (this.links.resolve(link) === link) refused.add(link);
+      });
+    };
+    const refreshFrom = async (start: number) => {
+      const batch = new Set<string>();
+      for (let i = start; i < attachmentUrls.length && batch.size < ATTACHMENT_REFRESH_LIMIT; i++) {
+        const { url, downloadUrl } = attachmentUrls[i];
+        if (!this.maps.mediaMap[url] && isDue(downloadUrl)) batch.add(downloadUrl);
+      }
+      await refresh([...batch]);
+    };
+
+    for (const [position, item] of attachmentUrls.entries()) {
+      const { url, downloadUrl, fallbackUrl, messageIndex, filename, type, authorName, timestamp } = item;
       if (shouldContinue) await shouldContinue();
       if (!this.maps.mediaMap[url]) {
         // Try the preferred leg first, then the other distinct URL (#234) —
@@ -595,7 +632,21 @@ export class MediaDownloadService {
         const attempts: Array<{ attemptedUrl: string; result: MediaDownloadResult }> = [];
         let blob: Blob | null = null;
         for (const attemptUrl of fallbackUrl ? [downloadUrl, fallbackUrl] : [downloadUrl]) {
-          const result = await this.downloadAttempt(attemptUrl, shouldContinue);
+          if (isDue(attemptUrl)) {
+            await (attemptUrl === downloadUrl ? refreshFrom(position) : refresh([attemptUrl]));
+          }
+          const link = this.links.resolve(attemptUrl);
+          let result = await this.downloadAttempt(link, shouldContinue);
+          // A stored link that looked good but was turned down (a wrong
+          // clock, or a signature Discord dropped) gets one fresh copy.
+          if (
+            !result.success && (result.status === 403 || result.status === 404) &&
+            link === attemptUrl && isDiscordFileLink(attemptUrl) && !refused.has(attemptUrl)
+          ) {
+            await refresh([attemptUrl]);
+            const fresh = this.links.resolve(attemptUrl);
+            if (fresh !== attemptUrl) result = await this.downloadAttempt(fresh, shouldContinue);
+          }
           attempts.push({ attemptedUrl: attemptUrl, result });
           if (result.success && result.data) {
             blob = result.data;

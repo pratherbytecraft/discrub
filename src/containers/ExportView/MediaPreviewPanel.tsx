@@ -11,6 +11,7 @@ import {
 import type { MediaCategorySummary } from '@/utils/mediaUtils';
 import type { Attachment } from 'discrub-core/types/discord-types';
 import { useTranslation } from 'react-i18next';
+import { useFileLinks } from '@/hooks/useFileLinks';
 
 const MAX_PER_CATEGORY = 8;
 const MAX_TOTAL = 20;
@@ -28,7 +29,8 @@ interface MediaPreviewPanelProps {
 
 const ImageThumbnail = ({ attachment }: { attachment: Attachment }) => {
   const [error, setError] = useState(false);
-  const src = attachment.proxy_url || attachment.url;
+  const link = attachment.proxy_url || attachment.url;
+  const src = useFileLinks([link])(link);
 
   if (error) {
     return (
